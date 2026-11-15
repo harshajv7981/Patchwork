@@ -1,0 +1,144 @@
+# Security sinks & proof cheat sheet (Python source audit)
+
+For the **security hunter lens** and the **prove / cold-review** steps. This is for auditing a
+Python *library's own source* in the offline sandbox against a local clone — not for sending
+traffic anywhere. The point of the hunt is a failing test that *demonstrates impact*; the point
+of the fix check is that the fix holds against the **bypass variants**, not just the one input.
+
+Distilled (Python-relevant parts only) from Claude-BugHunter's `hunt-*` skills,
+<https://github.com/elementalsouls/Claude-BugHunter> (skill content CC BY 4.0, Sachin Sharma).
+Most of those skills are live-web payloads; only the source-level sinks, the false-positive
+discipline, and the fix-bypass variants are kept here.
+
+How to read each class:
+- **Sinks** — what to `grep` for: the dangerous call reached from a public entry point.
+- **Source** — the attacker-controlled input that must reach the sink for it to count.
+- **NOT proof** — signals that look like the bug but aren't; drop the finding if that's all you have.
+- **Fix-bypass** — inputs a naive fix still lets through. A fix that doesn't survive these is incomplete.
+
+---
+
+## Deserialization → RCE (almost always critical)
+
+- **Sinks:** `pickle.load(s)`, `cPickle`, `yaml.load(x)` without `Loader=SafeLoader`,
+  `torch.load` without `weights_only=True`, `jsonpickle.decode`, `dill.load`, `shelve`,
+  `pandas.read_pickle`, `numpy.load(..., allow_pickle=True)`, `marshal.loads`, `eval`/`exec` on input.
+- **Source:** the deserialized bytes/string come from a file path, request body, cache, or
+  model file the caller does not control (e.g. a downloaded model, an uploaded `.pkl`).
+- **NOT proof:** that `pickle` is imported. The call must be reachable with attacker bytes.
+- **Proof:** a `poc_test.py` whose payload's `__reduce__` writes a marker file outside the temp
+  root (or runs a marker command) when the sink runs, inside the sandbox.
+- **Fix-bypass:** `yaml.load(x, Loader=yaml.Loader)` and `FullLoader` are still unsafe for
+  arbitrary tags on older PyYAML — only `SafeLoader`/`safe_load` is safe. `weights_only=True`
+  is the torch fix. A try/except around the load does **not** fix it.
+
+## Command injection → RCE
+
+- **Sinks:** `os.system`, `os.popen`, `subprocess.*(..., shell=True)`, `commands.*`,
+  `subprocess` with a **string-built argv**, `pty.spawn`, `eval`/`exec`.
+- **Source:** any part of the command string comes from input (filename, URL, field, config
+  value the caller passes through).
+- **Operators to prove it (append to the tainted value):** `;id` · `|id` · `&&id` ·
+  `$(id)` · `` `id` ``. Shell metachar reaching the shell = injection.
+- **NOT proof:** `shell=True` with a fully literal, constant command. No taint, no bug.
+- **Proof:** the injected marker command runs in the sandbox (writes its marker file).
+- **Fix-bypass:** `shlex.quote` on **one** arg but still `shell=True` with others unquoted;
+  a blocklist of `;|&` that misses `$()`, backtick, newline, or `>`/`<`. The real fix is
+  `shell=False` with a list argv, or `shlex.quote` on every interpolated value.
+
+## Path traversal / zip slip / LFI
+
+- **Sinks:** `open(path)`, `os.path.join(root, user)`, `send_file`, `shutil.copy`,
+  `tarfile.extractall`, `zipfile.extractall`, `os.remove`, `Path(root) / user`.
+- **Source:** a filename, archive member name, or path component from input.
+- **NOT proof:** the code *echoes* your path back in an error (`failed to open '/x/../etc/passwd'`)
+  — that's the formatter, not a read. A different status/error for `../` than for a normal
+  name is not a read either. Proof is the **file contents** (or a write landing outside root).
+- **Proof:** in the sandbox, the read returns a planted secret from outside the intended dir,
+  or `extractall` writes a member to a path outside the temp root.
+- **Fix-bypass (test every fix against these):**
+  `../` · `....//` (collapses to `../` after a single `../`-strip) · `..%2f` and `%2e%2e%2f`
+  (URL-encoded) · `..%252f` (double-encoded, decoded twice) · `..\` (Windows sep) ·
+  absolute path (`/etc/passwd`) when the root is only prepended. The correct fix resolves the
+  real path (`os.path.realpath`) and checks it is under the root with `os.path.commonpath`,
+  not string filtering.
+
+## File upload (where a library accepts uploaded files)
+
+- **Sinks:** saving an upload by its client filename; trusting `Content-Type`; extracting an
+  archive; parsing XML in a DOCX/ZIP; `ImageMagick`/`PIL` on an attacker file.
+- **NOT proof:** a magic-byte check alone, or a MIME check alone — each is bypassable.
+- **Fix-bypass:** double extension (`x.jpg.py`), case (`.Py`), magic-byte prefix (`GIF89a;`
+  before code), null byte (`x.py\0.jpg` on old stdlib), zip-slip members (`../`), MIME spoof.
+  Correct fix: generate the stored name (UUID), allowlist the final extension, validate by
+  parsing with the real library, and resolve extracted paths under the root.
+
+## SSRF (URL-fetching helpers)
+
+- **Sinks:** `requests.get(url)`, `urllib.request.urlopen`, `httpx`, `aiohttp`, `socket.connect`
+  on a URL/host from input.
+- **Source:** the URL or host comes from input (an import-by-URL, a webhook, a link-preview).
+- **NOT proof:** the code echoing the URL in an error, a different status for an internal vs
+  external URL, or a delay. Network is **off** in the sandbox, so never make a real request.
+- **Proof:** monkeypatch the HTTP call and assert the code *would* request an internal address
+  (`169.254.169.254`, `localhost`, a `file://`/`gopher://` scheme) given the attacker URL.
+- **Fix-bypass:** a blocklist of `localhost`/`127.0.0.1` that misses `0.0.0.0`,
+  `[::]`, `169.254.169.254`, decimal/octal/hex IPs, a redirect to an internal host, or
+  DNS-rebinding. Correct fix: resolve the host, reject private/link-local ranges, and pin the
+  connection to the validated IP (and disallow non-HTTP schemes).
+
+## SQL injection
+
+- **Sinks:** cursor `execute(f"... {x} ...")` / `% x` / `+ x` / `.format(x)`; ORM raw
+  fragments: Django `.extra`/`RawSQL`/`.raw`, SQLAlchemy `text()` with interpolation,
+  `Model.objects.raw`, Sequelize-style raw.
+- **Source:** the interpolated value comes from input; parameterized queries (`execute(sql, params)`)
+  are **not** this bug.
+- **NOT proof:** page hints or a stack trace alone. Proof is extracted data or an altered query
+  result in the sandbox against a seeded SQLite/throwaway DB.
+- **Fix-bypass:** quoting quotes by hand; an allowlist that still interpolates into `ORDER BY`
+  or identifiers. Correct fix: bound parameters, or an identifier allowlist for things that
+  can't be bound.
+
+## Template injection (SSTI)
+
+- **Sinks:** `Template(user_string)` / `Environment().from_string(user)` (Jinja2),
+  `.render(` on a template whose **source** is built from input, Mako/Django `Template` on input.
+- **NOT proof:** `{{7*7}}` → `49` confirms an injection point but is **not** impact. Don't
+  report arithmetic alone; it also false-negatives when the input is echoed in an attribute.
+- **Proof:** in the sandbox, a Jinja2 payload reaching `os` via
+  `{{config.__class__.__init__.__globals__['os'].popen('id').read()}}` runs the marker command.
+  Passing untrusted data as template **context** is safe; building the template **source** from
+  it is the bug.
+- **Fix-bypass:** a sandboxed environment that still exposes a dangerous attribute; a blocklist
+  of `__class__`. Correct fix: never compile input as template source; render a fixed template
+  with input only as data.
+
+## Auth / permission bypass (web frameworks)
+
+- **Sinks:** a route/view whose permission check can be skipped — decorator applied
+  inconsistently, an `if is_admin` that falls through, object lookups with no ownership check
+  (IDOR), JWT verify with `algorithms` allowing `none` or HS/RS confusion, `verify=False`.
+- **Source:** a request to the real entry point by a user who shouldn't pass.
+- **NOT proof:** "missing hardening" with no reachable path. Show the actual request path that
+  skips the check.
+- **Proof:** a test calling the entry point as a low-priv / other user reaches the protected
+  action or another user's object.
+- **Fix-bypass:** a check on the happy path only; a fix that guards one route but not a sibling
+  caller — grep every caller of the shared function (CLAUDE.md: fix the root cause once).
+
+## Secrets written to logs / output
+
+- **Sinks:** `logging.*`, `print`, exception messages, or returned error strings that include a
+  token, password, key, cookie, or full request with an `Authorization` header.
+- **NOT proof:** a secret in a *test* file or an example config the caller wrote themselves.
+- **Proof:** a normal library call logs/returns the secret where a less-privileged reader sees it.
+- **Note:** this is usually **low/medium** severity; weigh it against the program's exclusions
+  before queuing (step 6b).
+
+---
+
+**Scope reminders (unchanged):** DoS/ReDoS-only, bugs needing the victim to run attacker code or
+a self-authored config, and anything under `tests/`/`examples/`/dev scripts are **out of scope**
+for the security lens. Every finding here is tagged `security` and goes private via step 6b —
+never a public issue or PR.

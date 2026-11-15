@@ -20,7 +20,8 @@ from pathlib import Path
 
 # new issues/PRs opened per day, all repos combined; PATCHWORK_DAILY_CAP is the operator's one-off override
 DAILY_NEW_SUBMISSIONS = int(os.environ.get("PATCHWORK_DAILY_CAP", 2))
-OPEN_PER_REPO = 1           # open items per repo at any time
+# open items per repo at any time; PATCHWORK_OPEN_PER_REPO is the operator's one-off override
+OPEN_PER_REPO = int(os.environ.get("PATCHWORK_OPEN_PER_REPO", 1))
 # first contacts per rolling 7 days; more trips "spray breadth" PR guards. PATCHWORK_NEW_REPOS_WEEK
 # is the operator's one-off override, like PATCHWORK_DAILY_CAP
 NEW_REPOS_PER_WEEK = int(os.environ.get("PATCHWORK_NEW_REPOS_WEEK", 2))

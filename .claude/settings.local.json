@@ -72,7 +72,8 @@
       "Bash(git commit -m 'feat: inject Ponytail lazy senior dev heuristics into AI prompts *)",
       "Bash(git commit -m 'docs: add contribution success metrics telemetry section *)",
       "Bash(python3 -m py_compile backend/app/main.py)",
-      "Bash(python3 -c \"import app.main\")"
+      "Bash(python3 -c \"import app.main\")",
+      "Bash(gh issue create:*\\) Bash\\(gh pr edit:*)"
     ]
   }
 }

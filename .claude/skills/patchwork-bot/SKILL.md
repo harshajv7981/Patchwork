@@ -212,7 +212,9 @@ shared assumptions.
   confidence. Exclude: DoS/ReDoS-only issues, bugs that need the victim to run attacker
   code or a config file they wrote themselves, code under `tests/`, `examples/` or dev
   scripts, and "missing hardening" with no exploit. Every finding from this lens is
-  tagged `security`.
+  tagged `security`. Read `references/security-sinks.md` first: per class it lists the
+  Python sinks to grep for, what does **not** count as proof (an echoed path or URL, a
+  `{{7*7}}` arithmetic hit), and the bypass variants a naive fix still lets through.
 - **Ponytail (trusted repos only).** Behaviour-preserving simplifications in the spirit of
   `$PW/CLAUDE.md`: dead code, duplicated logic, reimplemented stdlib, needless
   abstraction. Each must be small (one concern, under ~50 lines changed) and backed by
@@ -282,7 +284,9 @@ repos and even if the fix is one line. It does not count toward the daily cap or
    runs a marker command, loads the pickle payload, reads the planted secret). Network is
    off in the sandbox, so SSRF is shown by the URL the code *would* request (monkeypatch
    the HTTP call), never by a real request. Write the minimal fix too and check it in the
-   sandbox, but keep it local: it goes in the report as suggested remediation.
+   sandbox, but keep it local: it goes in the report as suggested remediation. Re-run the
+   PoC with that class's **fix-bypass variants** from `references/security-sinks.md`
+   (e.g. `....//`, `..%2f`, `$(id)`); a fix that still lets one through isn't complete.
 3. **Cold review** (step 6), adding: Is the input really attacker-controlled in normal
    use of the library? Is the impact real, not theoretical? Would this land in the
    program's exclusions? Only `PASS` proceeds.
