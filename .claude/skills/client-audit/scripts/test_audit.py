@@ -47,6 +47,16 @@ assert (ws / "out" / "findings" / "1").is_dir()
 # Review Focus 1: zip slip refused, nothing outside the workspace
 assert audit.main(["intake", "c-002", slip_zip, "--python", "3.14", "--answers", answers]) == 1
 assert not audit.workspace("c-002").exists() and not (audit.home() / "evil.txt").exists()
+# .git in a zip would run client config/filters on this host: refused, case-insensitively
+marker = fx / "pwned-filter"
+for name, members in (("gitdir", {".gitattributes": "* filter=x\n", ".GIT/config": f'[filter "x"]\n\tclean = touch {marker}; cat\n'}),
+                      ("gitfile", {"a.py": "x", ".git": "gitdir: /elsewhere\n"})):
+    zp = str(fx / f"{name}.zip")
+    with zipfile.ZipFile(zp, "w") as z:
+        for n, c in members.items():
+            z.writestr(n, c)
+    assert audit.main(["intake", "c-006", zp, "--python", "3.14", "--answers", answers]) == 1, name
+    assert not audit.workspace("c-006").exists() and not marker.exists(), name
 assert audit.main(["intake", "c-003", bundle, "--python", "3.11", "--answers", answers]) == 1
 assert audit.main(["intake", "c-004", good_zip, "--python", "3.13", "--answers", answers]) == 0
 assert len(audit.load("c-004")["zip_sha256"]) == 64
@@ -77,4 +87,16 @@ assert audit.main(["wipe", "acme", "--yes"]) == 1
 assert audit.main(["wipe", "c-001", "--yes"]) == 0 and not ws.exists()
 events = [json.loads(l)["event"] for l in (audit.home() / "ledger.jsonl").read_text().splitlines()]
 assert events == ["delivered", "wiped"]
+# a deletion that fails must fail the wipe and leave no "wiped" event
+assert audit.main(["intake", "c-005", bundle, "--python", "3.14", "--answers", answers]) == 0
+assert audit.main(["delivered", "c-005", "--paid", "1"]) == 0
+stuck = audit.workspace("c-005") / "tmp" / "stuck"
+stuck.mkdir(); (stuck / "f").write_text("x"); stuck.chmod(0o500)
+try:
+    if os.getuid() != 0:  # root ignores the mode, so the deletion cannot be made to fail
+        assert audit.main(["wipe", "c-005", "--yes"]) == 1
+        assert [json.loads(l)["event"] for l in (audit.home() / "ledger.jsonl").read_text().splitlines()].count("wiped") == 1
+finally:
+    stuck.chmod(0o700)
+assert audit.main(["wipe", "c-005", "--yes"]) == 0 and not audit.workspace("c-005").exists()
 print("ok")

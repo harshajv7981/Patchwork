@@ -88,6 +88,8 @@ def intake(a) -> None:
             zip_sha = hashlib.sha256(src.read_bytes()).hexdigest()
             with zipfile.ZipFile(src) as z:
                 for n in z.namelist():
+                    if ".git" in (s.lower() for s in re.split(r"[\\/]", n)):
+                        raise ValueError(f"zip member {n!r} has a .git component")
                     if not (repo / n).resolve().is_relative_to(repo.resolve()):
                         raise ValueError(f"zip member {n!r} escapes repo/")
                 z.extractall(repo)
@@ -156,7 +158,12 @@ def wipe(a) -> None:
     for p in (ws, *cli_dirs(ws)):
         r = p.resolve()
         if any(r != root and r.is_relative_to(root) for root in roots):  # never a root itself
-            shutil.rmtree(r, ignore_errors=True)
+            if r.exists():
+                if r == ws.resolve():  # intake.json goes last so a failed wipe can be retried
+                    for c in r.iterdir():
+                        if c.name != "intake.json":
+                            shutil.rmtree(c) if c.is_dir() and not c.is_symlink() else c.unlink()
+                shutil.rmtree(r)  # failure propagates: no "wiped" event for a partial wipe
     ledger_add({"id": a.id, "event": "wiped"})
 
 
