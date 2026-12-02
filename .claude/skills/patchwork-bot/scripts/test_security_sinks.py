@@ -7,7 +7,7 @@ Guards two things the cheat sheet claims:
    If these asserts ever fail, the doc is lying and the bot would trust a broken fix.
 """
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlparse
 
 REF = (Path(__file__).parent.parent / "references" / "security-sinks.md").read_text()
 
@@ -25,6 +25,9 @@ for heading in (
     "XML external entities",
     "NoSQL (operator) injection",
     "Weak crypto & predictable tokens",
+    "LDAP & XPath injection",
+    "Open redirect",
+    "LLM / agent sinks",
 ):
     assert f"## {heading}" in REF, f"missing section: {heading}"
 
@@ -51,5 +54,24 @@ assert "$" not in {"$ne": ""}.get("pw", ""), "nested operator survives a scalar-
 assert "defusedxml" in REF and "resolve_entities" in REF
 # Weak crypto: the sink and the stdlib fix the doc prescribes.
 assert "hashlib.md5" in REF and "secrets" in REF and "alg:none" in REF
+
+# 4. LDAP / open redirect / LLM: the bypass facts are real Python, the fixes are real helpers.
+# Open redirect: every variant the doc lists is invisible to a netloc-only check except `//`,
+# and all of them pass a bare startswith("/") or "has a path" test — that is why they're listed.
+for variant, netloc in (("//evil.com", "evil.com"), ("/\\evil.com", ""), ("https:evil.com", ""), ("///evil.com", "")):
+    assert urlparse(variant).netloc == netloc, variant
+    assert variant in REF, f"missing redirect variant in doc: {variant}"
+assert "/\\evil.com".startswith("/") and "//evil.com".startswith("/")
+# The prefix-allowlist bypass the doc warns about.
+assert "https://good.com.evil.com".startswith("https://good.com")
+assert "http://localhost.evil.example".startswith("http://localhost")
+# LDAP: the "both wildcards" login filter is exactly what naive formatting produces, and the
+# doc must not teach the non-bypass `admin)(&` example as one.
+assert "(&(uid=%s)(userPassword=%s))" % ("*", "*") == "(&(uid=*)(userPassword=*))" and "(&(uid=*)(userPassword=*))" in REF
+assert "is **not** a bypass" in REF
+# Fix helpers the doc names must be spelled as the libraries spell them (verified upstream).
+for helper in ("escape_filter_chars", "filter_format", "escape_dn_chars", "escape_rdn",
+               "url_has_allowed_host_and_scheme"):
+    assert helper in REF, f"missing fix helper in doc: {helper}"
 
 print("ok")
