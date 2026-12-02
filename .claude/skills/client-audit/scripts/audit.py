@@ -120,12 +120,20 @@ def status(a) -> None:
         if a.id and p.parent.name != a.id:
             continue
         d = json.loads(p.read_text())
-        try:
-            cost = json.loads((p.parent / "out" / "cost.json").read_text())
-        except (OSError, ValueError):
-            cost = {}
-        rows.append({"id": d["id"], "stage": d["stage"], "last_cost_usd": cost.get("last_cost_usd"),
-                     "last_seconds": cost.get("last_seconds"), "proven": cost.get("proven")})
+        out = p.parent / "out"
+
+        def read(name):
+            try:
+                v = json.loads((out / name).read_text())
+                return v if isinstance(v, dict) else {}
+            except (OSError, ValueError):
+                return {}
+        cost, summary = read("cost.json"), read("summary.json")
+        proven = summary.get("proven")
+        if proven is None and (out / "findings").is_dir():
+            proven = sum(f.is_dir() for f in (out / "findings").iterdir())
+        rows.append({"id": d["id"], "stage": d["stage"], "last_cost_usd": cost.get("total_cost_usd"),
+                     "last_seconds": cost.get("seconds"), "proven": proven})
     print(json.dumps(rows, indent=2))
 
 

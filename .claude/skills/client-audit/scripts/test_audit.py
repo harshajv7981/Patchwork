@@ -51,7 +51,24 @@ assert audit.main(["intake", "c-003", bundle, "--python", "3.11", "--answers", a
 assert audit.main(["intake", "c-004", good_zip, "--python", "3.13", "--answers", answers]) == 0
 assert len(audit.load("c-004")["zip_sha256"]) == 64
 assert audit.main(["mark", "c-004", "baseline-ok", "--note", "n"]) == 0 and audit.load("c-004")["stage"] == "baseline-ok"
-assert audit.main(["status"]) == 0
+import contextlib, io  # noqa: E402
+def status(cid):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        assert audit.main(["status", cid]) == 0
+    return json.loads(buf.getvalue())[0]
+assert status("c-004")["last_cost_usd"] is None and status("c-004")["proven"] == 0  # no run yet
+w4 = audit.workspace("c-004") / "out"
+(w4 / "cost.json").write_text(json.dumps({"total_cost_usd": 3.5, "seconds": 960, "turns": 3, "subagents": 8, "exit_code": 0}))
+(w4 / "findings" / "1").mkdir(); (w4 / "findings" / "2").mkdir()
+s = status("c-004")
+assert (s["last_cost_usd"], s["last_seconds"], s["proven"]) == (3.5, 960, 2), s
+(w4 / "summary.json").write_text(json.dumps({"proven": 1, "dropped": 1}))
+assert status("c-004")["proven"] == 1
+(w4 / "summary.json").write_text("not json")
+(w4 / "cost.json").write_text("{")
+s = status("c-004")
+assert (s["last_cost_usd"], s["last_seconds"], s["proven"]) == (None, None, 2), s  # unparsable: null, no crash
 # Review Focus 3: wipe safety
 assert audit.main(["wipe", "c-001", "--yes"]) == 1   # stage is intake, not delivered
 assert audit.main(["delivered", "c-001", "--paid", "2"]) == 0
