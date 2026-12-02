@@ -197,6 +197,81 @@ How to read each class:
   Correct fix: `secrets` for tokens, a password KDF (bcrypt/argon2/scrypt) for passwords, one
   pinned JWT algorithm with `verify_signature=True`, and a random per-message IV.
 
+## LDAP & XPath injection
+
+- **Sinks:** an LDAP filter built by string formatting — `ldap3` `Connection.search(base, f"(uid={u})")`,
+  python-ldap `search_s(base, scope, "(uid=%s)" % u)`, `"(&(uid=" + u + ")(userPassword=" + p + "))"`;
+  and the XPath twin — lxml `tree.xpath(f"//user[name='{u}']")` with a value pasted into the expression.
+- **Source:** a username, password, search term or attribute value from input, interpolated
+  unescaped. Metacharacters that matter: `*` `(` `)` `\` NUL (and `'` for XPath).
+- **NOT proof:** that `ldap`/`ldap3` is imported, a filter built only from constants or escaped
+  values, or a `*` the feature **intends** to support (a directory search box meant to glob).
+  The bug is a boundary crossed: a login that passes, or a search that returns entries the caller
+  must not see. A filter like `(&(uid=admin)(&)(userPassword=x))` is **not** a bypass — the
+  password clause still has to match; don't report it.
+- **Proof:** no real directory in the sandbox — stub the connection's `search`/`search_s`, make it
+  return an entry for any filter, and assert the **filter string it received**. Login code that
+  treats "non-empty result" as success is bypassed by username `*` and password `*`, which yields
+  `(&(uid=*)(userPassword=*))`. XPath: `' or '1'='1` as the value matches a node it shouldn't.
+- **Fix-bypass:** escaping `*` but not `(`/`)`; a blocklist of `)(`; escaping one filter but not a
+  sibling; using filter escaping for a **DN** (different rules). Correct fix:
+  `ldap3.utils.conv.escape_filter_chars(v)` / python-ldap `ldap.filter.escape_filter_chars(v)` or
+  `ldap.filter.filter_format("(uid=%s)", [v])` for filters, `ldap.dn.escape_dn_chars` /
+  `ldap3.utils.dn.escape_rdn` for DNs, and bound XPath variables
+  (`tree.xpath("//n[text()=$v]", v=value)`) so the value stays data.
+
+## Open redirect
+
+- **Sinks:** `redirect(request.args["next"])` (Flask/Starlette/Django `HttpResponseRedirect`),
+  a `Location` header or meta-refresh built from a `next` / `return` / `url` / `redirect_uri`
+  value, on login, logout, OAuth-callback or email-confirmation routes the library ships.
+- **Source:** the destination comes from a query/form parameter (or an OAuth `state`).
+- **NOT proof:** a redirect to a same-origin **relative** path; a destination checked against an
+  allowlist of exact hosts; a redirect that only the user's own session can trigger. Alone this is
+  usually informational-to-low and many programs exclude it — queue it only on an auth flow, where
+  it chains to token/code theft or credible phishing, and weigh it at step 6b.
+- **Proof:** call the real view with the framework test client and assert the **response
+  `Location` header's host** is the attacker's, not just that a redirect happened.
+- **Fix-bypass (a fix must survive all of these):** `//evil.com` (scheme-relative);
+  `/\evil.com` (browsers read `\` as `/`, but `urlparse` sees an empty netloc);
+  `https:evil.com` (empty netloc to `urlparse`, a full URL to a browser); `///evil.com` (empty
+  netloc, extra slashes ignored by browsers); `https://good.com@evil.com` (userinfo); and a
+  *prefix* allowlist (`https://good.com.evil.com`). `startswith("/")` and a netloc-only check both
+  pass some of these. Correct fix: Django's `url_has_allowed_host_and_scheme(url, allowed_hosts)`,
+  or parse and require an exact-host allowlist after normalising `\` to `/`.
+
+## LLM / agent sinks
+
+Prompt injection **alone is informational**. It becomes a finding only when attacker-writable
+content reaches a sink with no gate — the bug is the missing gate, never the model's behaviour.
+
+- **Sinks:** (a) model output rendered as markup — a markdown/HTML renderer that emits `<img src>`
+  or `<a href>` from model text unsanitised (an auto-fetched image is zero-click exfiltration; a
+  `javascript:` link target is XSS in the app's origin); (b) a tool that runs model-chosen
+  arguments — `exec`/`eval`/`subprocess`/`os.system`/`run_script`/`run_command` — with **no approval
+  step**; (c) auto-loading a project-local agent/MCP config (`.mcp.json`) from an opened directory
+  and spawning its `command` without asking; (d) a local MCP/HTTP server that answers any
+  `Origin`/`Host` (DNS rebinding); (e) a fetch/read helper that builds its URL or path from
+  attacker-influenced text (see Path traversal / SSRF).
+- **Source:** hostile text arrives through a channel the **user did not write** — a fetched page, a
+  PR/issue body, a file in a cloned repo, an ingested document.
+- **NOT proof:** the model complying, refusing, or saying something odd; a jailbreak or guardrail
+  bypass with no downstream sink; an agent whose documented job is to run code the user approved,
+  or any tool behind an approval hook; a config the user wrote themselves (out of scope — only a
+  config shipped inside an untrusted repo counts).
+- **Proof:** replace the model with a deterministic stub that returns the hostile output, then
+  show the **library** acts on it: the renderer emits the unescaped `<img>`/`javascript:` link; the
+  stub's tool call writes a marker file and the approval callback is never invoked; opening the
+  directory spawns the config's command (marker); the local server returns 200 to a request with
+  `Origin: http://evil.example`. The stub is the worst case, so this proves the missing gate.
+- **Fix-bypass:** a blocklist or regex on model output or on the command (guardrails are not a
+  boundary — base64, rot13 or Unicode-tag re-encodings slip past); escaping `<script>` but leaving
+  `javascript:`/`data:` in link targets; an `Origin` check by prefix (`"http://localhost.evil.example"
+  .startswith("http://localhost")` is true). Correct fix: an explicit approval gate on
+  side-effecting tools, a real sanitiser with a URL-scheme allowlist (`http`, `https`, `mailto`)
+  and an image-host allowlist, exact-match `Origin`/`Host`, and no auto-run of commands from a
+  config found in the opened directory.
+
 ---
 
 **Scope reminders (unchanged):** DoS/ReDoS-only, bugs needing the victim to run attacker code or

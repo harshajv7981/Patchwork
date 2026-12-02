@@ -207,8 +207,11 @@ shared assumptions.
   argv), unsafe deserialization (`pickle`, `yaml.load`, `torch.load` without
   `weights_only`, `eval`/`exec` on input), SSRF in URL-fetching helpers, template, SQL or
   NoSQL (Mongo operator) injection, XXE in XML/SVG/DOCX parsing, weak crypto or predictable
-  tokens (md5/sha1 passwords, `random` for secrets, unpinned JWT `alg`), auth/permission
-  checks that can be skipped in web frameworks, secrets written to logs. For each give: the entry point, the attacker-controlled input, the concrete
+  tokens (md5/sha1 passwords, `random` for secrets, unpinned JWT `alg`), LDAP/XPath filter
+  injection, open redirects on auth flows, LLM/agent sinks (model output rendered unescaped,
+  tools that run model-chosen args with no approval, auto-loaded project MCP config; prompt
+  injection with no sink is not a finding), auth/permission checks that can be skipped in web
+  frameworks, secrets written to logs. For each give: the entry point, the attacker-controlled input, the concrete
   impact (file read/write outside a root, code execution, auth bypass, data leak), and
   confidence. Exclude: DoS/ReDoS-only issues, bugs that need the victim to run attacker
   code or a config file they wrote themselves, code under `tests/`, `examples/` or dev
