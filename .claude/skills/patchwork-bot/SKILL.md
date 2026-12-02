@@ -525,6 +525,11 @@ waits up to 8 hours for the Anthropic and GitHub APIs to be reachable before sta
 Docker Desktop must be running for audits; if it isn't, the preflight still lets `watch`
 answer maintainers and the run report says why no audit happened.
 
+Alternatively, `ci/patchwork-bot.yml` runs the same command daily on GitHub Actions from a
+**private** runner repo, so the Mac doesn't need to be awake. The state is kept in that repo
+and saved back after every run, even a failed one. Setup is in the file's header. Use one
+scheduler, never both: two would double-post and split the state.
+
 ## Run report
 
 End every command with a short report:
