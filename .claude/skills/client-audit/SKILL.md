@@ -7,8 +7,7 @@ disable-model-invocation: true
 # Client audit
 
 `PW` is the Patchwork repo root. Everything goes through `$PW/.venv/bin/python $PW/.claude/skills/client-audit/scripts/audit.py` (call it `AUDIT`).
-Workspaces live in `~/.client-audits/<id>/`, never in this repo. Design:
-`docs/superpowers/specs/2026-12-02-client-audit-design.md`.
+Workspaces live in `~/.client-audits/<id>/`, never in this repo.
 
 | Command | What it does |
 |---|---|
