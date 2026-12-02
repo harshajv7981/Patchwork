@@ -22,6 +22,9 @@ for heading in (
     "Template injection",
     "Auth / permission bypass",
     "Secrets written to logs",
+    "XML external entities",
+    "NoSQL (operator) injection",
+    "Weak crypto & predictable tokens",
 ):
     assert f"## {heading}" in REF, f"missing section: {heading}"
 
@@ -37,5 +40,16 @@ assert unquote(unquote("..%252f")) == "../"
 # Command-injection operators the cheat sheet tells the fix to survive are all present.
 for op in (";id", "|id", "&&id", "$(id)"):
     assert op in REF, f"missing injection operator in doc: {op}"
+
+# 3. The new source-auditable classes name their real sink and their real fix.
+# NoSQL: the operator payloads and the URL-array bypass the fix must survive.
+for token in ('{"$ne": null}', '{"$gt": ""}', "key[$ne]="):
+    assert token in REF, f"missing NoSQL payload in doc: {token}"
+# A top-level "$"-strip does not neutralise a nested operator object — why the fix must coerce.
+assert "$" not in {"$ne": ""}.get("pw", ""), "nested operator survives a scalar-key check"
+# XXE: the real fix library and the default that makes lxml unsafe.
+assert "defusedxml" in REF and "resolve_entities" in REF
+# Weak crypto: the sink and the stdlib fix the doc prescribes.
+assert "hashlib.md5" in REF and "secrets" in REF and "alg:none" in REF
 
 print("ok")
