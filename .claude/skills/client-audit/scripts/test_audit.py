@@ -117,9 +117,14 @@ argv = audit.run_argv(ws, "P", 25.0)
 assert argv[:3] == ["claude", "-p", "P"] and "Bash(gh:*)" in argv and "WebFetch" in argv
 assert argv[argv.index("--max-budget-usd") + 1] == "25.0"
 p = audit.render_prompt(ws, audit.load("c-005"), ["1"])
-for k in ("{WS}", "{PW}", "{PYTHON}", "{ANSWERS}", "{EXISTING}", "{CAP}"):
+for k in ("{WS}", "{PW}", "{PYTHON}", "{ANSWERS}", "{EXISTING}", "{CAP}", "{NEXT}"):
     assert k not in p, k                         # every placeholder filled
 assert str(ws) in p and "--python 3.14" in p and "10" in p
+p2 = audit.render_prompt(ws, audit.load("c-005"), ["2", "10"])
+for phrase in ("Leave existing `findings/<n>/` dirs untouched", "start numbering at 11",
+               "keep every earlier entry in `out/report.md` and `out/security.md` and append"):
+    assert phrase in p2, phrase
+assert "start numbering at 1." in audit.render_prompt(ws, audit.load("c-005"), [])
 task_out = audit.cli_dirs(ws)[1]
 task_out.mkdir(parents=True, exist_ok=True)
 (ws / "tmp" / "junk").write_text("x")

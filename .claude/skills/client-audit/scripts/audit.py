@@ -177,7 +177,8 @@ def render_prompt(ws: Path, intake: dict, existing: list) -> str:
     t = (Path(__file__).resolve().parent.parent / "templates" / "run-prompt.md").read_text()
     subs = {"{WS}": str(ws), "{PW}": str(PW), "{PYTHON}": intake["python"],
             "{ANSWERS}": json.dumps(intake["answers"], indent=2), "{EXISTING}": ", ".join(existing) or "none",
-            "{CAP}": str(FINDING_CAP)}
+            "{CAP}": str(FINDING_CAP),
+            "{NEXT}": f"{max([int(e) for e in existing if e.isdigit()], default=0) + 1}."}
     return re.sub("|".join(map(re.escape, subs)), lambda m: subs[m.group()], t)  # one pass: answers may contain braces
 
 

@@ -46,6 +46,8 @@ baseline commit alone, never chained on another finding.
 ## Limits
 
 - Already proven in earlier runs, skip these finding dirs: {EXISTING}
+- Re-runs add to earlier work. Leave existing `findings/<n>/` dirs untouched and start numbering at {NEXT}.
+  Before writing, read the current `out/report.md` and `out/security.md`: keep every earlier entry in `out/report.md` and `out/security.md` and append the new ones (update the summary tables and dropped lists).
 - Stop at {CAP} proven findings in total (counting those). Five real findings beat twenty
   plausible ones; stop earlier if both lenses come back empty after verification.
 - Security findings get a proof and a fix like any other finding, but are written ONLY to
