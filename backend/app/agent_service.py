@@ -201,6 +201,8 @@ async def analyze_issue(
         options=_json_options({"temperature": 0.1, "num_predict": 512}),
     )
     selection_data = _extract_json_block(selection_resp.response)
+    if not isinstance(selection_data, dict):  # the model may answer with a bare list
+        selection_data = {}
     relevant_files: list[str] = selection_data.get("files", [])[:MAX_FILES]
     logger.info(
         "Issue analysis file selection complete repo=%s issue=%s selected_files=%d duration_seconds=%.2f",
@@ -484,7 +486,9 @@ async def review_patch(
     )
 
     data = _extract_json_block(resp.response)
-    
+    if not isinstance(data, dict):  # unusable review: fall back to NEEDS_REVISION below
+        data = {}
+
     # Normalization
     decision = str(data.get("decision", "NEEDS_REVISION")).upper()
     if decision not in ["PASS", "NEEDS_REVISION", "BLOCKED"]:

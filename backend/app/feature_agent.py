@@ -224,6 +224,8 @@ async def implement_feature(
             options=_json_options({"temperature": 0.1, "num_predict": 512}),
         )
         sel_data = _extract_json_block(sel_resp.response)
+        if not isinstance(sel_data, dict):  # the model may answer with a bare list
+            sel_data = {}
         suggested_files = sel_data.get("files", [])[:MAX_FILES]
 
     file_contents: dict[str, str] = {}

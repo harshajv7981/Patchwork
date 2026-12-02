@@ -135,7 +135,10 @@ def _extract_json_block(text: str) -> dict | list:
             pass
 
     # 3. Precise balanced-brace search for outermost { ... } or [ ... ]
-    for start_char, end_char in [("{", "}"), ("[", "]")]:
+    pairs = [("{", "}"), ("[", "]")]
+    pairs.sort(key=lambda p: (cleaned.find(p[0]) < 0, cleaned.find(p[0])))  # earliest opener first
+    fallback = None
+    for start_char, end_char in pairs:
         start_idx = cleaned.find(start_char)
         if start_idx != -1:
             depth = 0
@@ -160,10 +163,18 @@ def _extract_json_block(text: str) -> dict | list:
                         if depth == 0:
                             candidate = cleaned[start_idx : i + 1]
                             try:
-                                return json.loads(candidate)
+                                found = json.loads(candidate)
+                                # a stray "[1]" or "[]" in the preamble must not beat the real object after it
+                                if isinstance(found, list) and not (found and all(isinstance(x, dict) for x in found)) and start_char != pairs[-1][0]:
+                                    fallback = found
+                                else:
+                                    return found
                             except Exception:
                                 pass
                             break
+
+    if fallback is not None:
+        return fallback
 
     # 4. Fallback search
     match = re.search(r"\{[\s\S]+\}", cleaned)
