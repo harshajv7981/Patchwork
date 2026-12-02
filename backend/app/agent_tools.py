@@ -47,7 +47,7 @@ def _read_file(arguments: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Repository file does not exist")
     max_chars = min(max(int(arguments.get("max_chars", 20_000)), 1), 50_000)
     content = path.read_text(errors="replace")
-    return {"path": str(path.relative_to(root)), "content": content[:max_chars], "truncated": len(content) > max_chars}
+    return {"path": str(path.relative_to(root.resolve())), "content": content[:max_chars], "truncated": len(content) > max_chars}
 
 
 def _search_files(arguments: dict[str, Any]) -> dict[str, Any]:

@@ -25,6 +25,20 @@ class AgentToolTests(unittest.IsolatedAsyncioTestCase):
                     {"repository_root": str(root), "path": "../secret"},
                 )
 
+    async def test_read_file_works_through_symlinked_root(self):
+        with tempfile.TemporaryDirectory() as directory:
+            real = Path(directory) / "real"
+            real.mkdir()
+            (real / "src.py").write_text("x = 1\n")
+            link = Path(directory) / "link"
+            link.symlink_to(real)
+
+            result = await build_repository_tool_registry().invoke(
+                "read_repository_file",
+                {"repository_root": str(link), "path": "src.py"},
+            )
+            self.assertEqual((result["path"], result["content"]), ("src.py", "x = 1\n"))
+
     async def test_test_execution_requires_approval(self):
         registry = build_repository_tool_registry()
         with self.assertRaises(ApprovalRequiredError):

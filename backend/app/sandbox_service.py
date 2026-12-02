@@ -884,6 +884,8 @@ def _sandbox_dependency_context(sandbox_dir: Path) -> str:
     for path in manifest_paths[:12]:
         if remaining_chars <= 0:
             break
+        if _inside(path, sandbox_dir) is None:
+            continue
         content = path.read_text(encoding="utf-8", errors="replace")[:1500]
         block = f"=== {path.relative_to(sandbox_dir)} ===\n{content}"
         blocks.append(block[:remaining_chars])
@@ -1174,6 +1176,7 @@ async def run_sandbox_validation(
                 local_repo,
                 temp_dir,
                 ignore=_ignore_patterns,
+                symlinks=True,  # never copy host files a repo symlink points at
                 dirs_exist_ok=True,
             )
 
