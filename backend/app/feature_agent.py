@@ -295,14 +295,17 @@ async def implement_feature(
     pr_title = pr_title_match.group(1).strip() if pr_title_match else f"Feat: {feature_title}"
     pr_title = pr_title.strip('"\'')
 
+    # dedent only strips what all lines share, so indent the multi-line text to match the template first
+    body_description = textwrap.indent(feature_description, " " * 8).lstrip()
+    body_analysis = textwrap.indent(analysis_text, " " * 8).lstrip()
     pr_body = textwrap.dedent(f"""
         ## Feature: {feature_title}
 
         ### Motivation & Overview
-        {feature_description}
+        {body_description}
 
         ### Implementation Details
-        {analysis_text}
+        {body_analysis}
 
         ### Verification
         - Review modified & added files
