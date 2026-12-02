@@ -1,3 +1,4 @@
+import os
 import subprocess
 import tempfile
 import unittest
@@ -177,6 +178,13 @@ class DockerRunFlagsTests(unittest.TestCase):
         self.assertTrue(any(a.startswith("PATH=/workspace/.patchwork-venv/bin:") for a in cmd))
         self.assertNotIn("PIP_CACHE_DIR=/pip-cache", cmd)
         self.assertEqual(cmd[-3:], ["python", "-m", "pytest"])  # host interpreter -> image python
+
+    def test_container_runs_as_the_host_user_who_owns_the_workspace(self):
+        # Root with --cap-drop=ALL can't write a mode-700 copy owned by someone else (Linux CI).
+        for network in (False, True):
+            cmd = self._docker_cmd(["sh", "-c", "true"], network=network)
+            self.assertIn("--cap-drop=ALL", cmd)
+            self.assertEqual(cmd[cmd.index("--user") + 1], f"{os.getuid()}:{os.getgid()}")
 
     def test_network_runs_keep_the_repo_off_sys_path_and_pip_config(self):
         cmd = self._docker_cmd(["sh", "-c", "true"], network=True)

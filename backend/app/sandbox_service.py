@@ -184,6 +184,9 @@ def _run_cmd(
             "--memory", f"{MAX_SANDBOX_MEMORY_MB}m",
             "--cpus", "1",
             "-v", f"{cwd.resolve()}:/workspace:rw",
+            # Run as the host user who owns the mounted copy. Root with --cap-drop=ALL can't
+            # bypass file permissions, so on Linux it couldn't write a mode-700 temp copy.
+            *(["--user", f"{os.getuid()}:{os.getgid()}"] if hasattr(os, "getuid") else []),
             "-e", "PYTHONDONTWRITEBYTECODE=1",
             *run_args,
             SANDBOX_DOCKER_IMAGE,
