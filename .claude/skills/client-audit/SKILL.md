@@ -1,12 +1,12 @@
 ---
 name: client-audit
-description: Paid audits of a client's own Python repo, run locally and privately. Intake into a mode-700 workspace, a baseline check before any agreement is signed, a headless audit run (Bug and Security lenses, one fix branch per finding), status, delivery and wipe. Run as `/client-audit intake <id> <bundle-or-zip> --python X.Y`, `/client-audit run <id> [--budget USD]`, `/client-audit status [<id>]`, `/client-audit delivered <id> --paid USD`, or `/client-audit wipe <id>`.
+description: Paid audits of a client's own Python repo, run locally and privately. Intake into a mode-700 workspace, a baseline check before any agreement is signed, a headless audit run (Bug and Security lenses, one fix branch per finding), status, delivery and wipe. Run as `/client-audit intake <id> <bundle-or-zip> --python X.Y --answers <file>`, `/client-audit mark <id> baseline-ok|refused`, `/client-audit run <id> [--budget USD]`, `/client-audit status [<id>]`, `/client-audit delivered <id> --paid USD`, or `/client-audit wipe <id> --yes`.
 disable-model-invocation: true
 ---
 
 # Client audit
 
-Everything goes through `python .claude/skills/client-audit/scripts/audit.py` (call it `AUDIT`).
+`PW` is the Patchwork repo root. Everything goes through `$PW/.venv/bin/python $PW/.claude/skills/client-audit/scripts/audit.py` (call it `AUDIT`).
 Workspaces live in `~/.client-audits/<id>/`, never in this repo. Design:
 `docs/superpowers/specs/2026-12-02-client-audit-design.md`.
 
@@ -21,8 +21,8 @@ Workspaces live in `~/.client-audits/<id>/`, never in this repo. Design:
 
 ## Intake questions
 
-Ask the operator these five, and save the answers as JSON with keys `deployment`, `entry_points`,
-`python_in_production`, `private_index`, `sensitive` (the security lens uses the first two):
+Ask the operator these five, and save the answers as JSON (outside the Patchwork repo, which is public: e.g. `~/.client-audits/<id>-answers.json`) with keys `deployment`, `entry_points`,
+`python_in_production`, `private_index`, `sensitive` (the security lens uses the first two). After intake, delete the received bundle/zip and the answers file.
 
 1. How is it deployed: public internet, internal only, or a library others import?
 2. Which entry points take outside input (routes, CLI arguments, files, queues), and which need a login?
@@ -33,14 +33,14 @@ Ask the operator these five, and save the answers as JSON with keys `deployment`
 ## Baseline (before any agreement is signed)
 
 After `intake`, run
-`PW/.venv/bin/python .claude/skills/patchwork-bot/scripts/sandbox.py ~/.client-audits/<id>/repo --python X.Y --allow-source-builds --tests <one or two small test files>`.
+`TMPDIR=~/.client-audits/<id>/tmp $PW/.venv/bin/python $PW/.claude/skills/patchwork-bot/scripts/sandbox.py ~/.client-audits/<id>/repo --python X.Y --allow-source-builds --tests <one or two small test files>`.
 Exit 2, or zero tests collected: `AUDIT mark <id> refused`, tell the operator the repo can't be
-audited, then `wipe`. Otherwise `AUDIT mark <id> baseline-ok`.
+audited, then `wipe` (with their confirmation). Otherwise `AUDIT mark <id> baseline-ok`.
 
 ## Hard rules
 
 - Client ids only (`c-NNN` pseudonyms). Never a real client name, in any file or command.
 - Nothing client-specific in the Patchwork repo: no code, paths, findings or names.
 - `out/security.md` is delivered privately, never posted or committed anywhere.
-- `wipe` only after delivery, and only with the operator's explicit confirmation.
+- `wipe` only after delivery or refusal, with the operator's confirmation.
 - Never run `gh` or `git push` against client code; the run itself has no GitHub access.

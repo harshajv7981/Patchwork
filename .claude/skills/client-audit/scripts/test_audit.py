@@ -125,10 +125,19 @@ assert env["GIT_CONFIG_NOSYSTEM"] == "1" and Path(env["GIT_CONFIG_GLOBAL"]).read
 argv = audit.run_argv(ws, "P", 25.0)
 assert argv[:3] == ["claude", "-p", "P"] and "Bash(gh:*)" in argv and "WebFetch" in argv
 assert argv[argv.index("--max-budget-usd") + 1] == "25.0"
+assert "--strict-mcp-config" in argv and argv[argv.index("--permission-mode") + 1] == "dontAsk"
+for tool in ("Edit", "Write"):
+    assert f"{tool}(/{audit.PW}/**)" in argv, tool  # //abs/path = absolute-path permission rule
 p = audit.render_prompt(ws, audit.load("c-005"), ["1"])
-for k in ("{WS}", "{PW}", "{PYTHON}", "{ANSWERS}", "{EXISTING}", "{CAP}", "{NEXT}"):
+for k in ("{WS}", "{PW}", "{PYTHON}", "{ANSWERS}", "{EXISTING}", "{CAP}", "{NEXT}", "{COMMIT}"):
     assert k not in p, k                         # every placeholder filled
 assert str(ws) in p and "--python 3.14" in p and "10" in p
+assert audit.load("c-005")["commit"] in p
+for phrase in ("Never run, import or install anything from `{WS}/repo` on the host".replace("{WS}", str(ws)),
+               "Copy the Untrusted input and Hard rules sections word for word into every subagent prompt",
+               "a candidate matching an earlier finding is a duplicate"):
+    assert phrase in p, phrase
+assert "one baseline commit" not in p
 p2 = audit.render_prompt(ws, audit.load("c-005"), ["2", "10"])
 for phrase in ("Leave existing `findings/<n>/` dirs untouched", "start numbering at 11",
                "keep every earlier entry in `out/report.md` and `out/security.md` and append"):
@@ -143,10 +152,12 @@ assert json.loads((ws / "out" / "cost.json").read_text())["total_cost_usd"] == 3
 assert audit.load("c-005")["stage"] == "ran" and not task_out.exists() and not (ws / "tmp" / "junk").exists()
 # Review Focus 5: a crash still records cost and keeps findings
 (ws / "out" / "findings" / "1").mkdir(parents=True)
+(ws / "out" / "summary.json").write_text(json.dumps({"proven": 7, "dropped": 0}))  # left by an earlier run
 with fake(stdout="Error: budget exceeded", rc=1):
     assert audit.main(["run", "c-005"]) == 1
 cost = json.loads((ws / "out" / "cost.json").read_text())
 assert cost["total_cost_usd"] is None and cost["exit_code"] == 1
 assert (ws / "out" / "findings" / "1").is_dir()
 assert [json.loads(l)["event"] for l in ledger_lines()][-2:] == ["run", "run"]
+assert json.loads(ledger_lines()[-1])["proven"] == 1 and not (ws / "out" / "summary.json").exists()
 print("ok")

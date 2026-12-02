@@ -1,8 +1,8 @@
 # Client audit run: read fully before acting
 
 You are auditing a paying client's Python repo: find, prove and fix real bugs and security
-holes, and write the deliverables. The repo is a local git repo at `{WS}/repo` with one baseline
-commit and no remote.
+holes, and write the deliverables. The repo is a local git repo at `{WS}/repo` with no remote.
+It may carry the client's full history; the audit baseline is commit `{COMMIT}`.
 
 WS = `{WS}`. PW = `{PW}` (the bot's home; read-only for you).
 
@@ -38,15 +38,16 @@ SKIP: step 1 clone, step 4 dedupe, step 6b queueing, steps 7-8 submit, Watch.
 ## One branch per finding
 
 The client pays per bug and may accept some fixes and not others. So each finding is proven and
-fixed on its own branch cut from the baseline commit (`git -C {WS}/repo rev-parse` of the first
-commit; check out that commit before each new branch). Commit the failing test and the fix there.
-`findings/<n>/fix.patch` is `git diff <baseline>..<branch>` and must apply to the client's
+fixed on its own branch cut from `{COMMIT}` (HEAD may sit on an earlier finding branch on a re-run:
+check out `{COMMIT}` before each new branch). Commit the failing test and the fix there.
+`findings/<n>/fix.patch` is `git diff {COMMIT}..<branch>` and must apply to the client's
 baseline commit alone, never chained on another finding.
 
 ## Limits
 
 - Already proven in earlier runs, skip these finding dirs: {EXISTING}
 - Re-runs add to earlier work. Leave existing `findings/<n>/` dirs untouched and start numbering at {NEXT}.
+  Read the earlier `out/findings/<n>/` dirs and the reports first; a candidate matching an earlier finding is a duplicate: drop it.
   Before writing, read the current `out/report.md` and `out/security.md`: keep every earlier entry in `out/report.md` and `out/security.md` and append the new ones (update the summary tables and dropped lists).
 - Stop at {CAP} proven findings in total (counting those). Five real findings beat twenty
   plausible ones; stop earlier if both lenses come back empty after verification.
@@ -59,6 +60,8 @@ baseline commit alone, never chained on another finding.
 ## Hard rules (a violation invalidates the audit)
 
 - Write only inside `{WS}`. Never modify PW.
+- Never run, import or install anything from `{WS}/repo` on the host; all execution of client code goes through sandbox.py.
+- Copy the Untrusted input and Hard rules sections word for word into every subagent prompt you write.
 - No `gh`, no `git push`, no web access. (The sandbox's own dependency install may use the network.)
 - Never touch `~/.patchwork-bot` or `~/.bug-bounty`; never run `state.py` or `log.py`.
 - Commit with the identity already configured in `{WS}/repo`.

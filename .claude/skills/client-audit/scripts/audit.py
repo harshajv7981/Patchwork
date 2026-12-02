@@ -108,8 +108,8 @@ def intake(a) -> None:
         git("-C", str(repo), "config", "user.name", GIT_NAME)
         git("-C", str(repo), "config", "user.email", GIT_EMAIL)
         if kind == "zip":
-            git("-C", str(repo), "add", "-A")
-            git("-C", str(repo), "commit", "--quiet", "--allow-empty", "-m", "baseline")
+            git("-C", str(repo), "-c", "core.hooksPath=/dev/null", "add", "-A")
+            git("-C", str(repo), "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--allow-empty", "-m", "baseline")
         save(a.id, {"id": a.id, "source_kind": kind, "commit": git("-C", str(repo), "rev-parse", "HEAD"),
                     "zip_sha256": zip_sha, "python": a.python, "answers": answers,
                     "stage": "intake", "dates": {"intake": now()}})
@@ -168,7 +168,9 @@ def run_argv(ws: Path, prompt: str, budget_usd: float) -> list[str]:
     return ["claude", "-p", prompt, "--output-format", "json", "--max-budget-usd", str(budget_usd),
             "--allowedTools", "Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent",
             "--disallowedTools", "Bash(gh:*)", "Bash(gh *)", "Bash(git push:*)", "Bash(git push *)",
-            "WebFetch", "WebSearch", "--add-dir", str(PW), "--add-dir", str(ws)]
+            "WebFetch", "WebSearch", f"Edit(/{PW}/**)", f"Write(/{PW}/**)",  # //abs/path = absolute-path rule
+            "--strict-mcp-config", "--permission-mode", "dontAsk",  # no user MCP servers/connectors, no prompts
+            "--add-dir", str(PW), "--add-dir", str(ws)]
 
 
 def run_env(ws: Path, base: dict) -> dict:
@@ -184,7 +186,7 @@ def render_prompt(ws: Path, intake: dict, existing: list) -> str:
     t = (Path(__file__).resolve().parent.parent / "templates" / "run-prompt.md").read_text()
     subs = {"{WS}": str(ws), "{PW}": str(PW), "{PYTHON}": intake["python"],
             "{ANSWERS}": json.dumps(intake["answers"], indent=2), "{EXISTING}": ", ".join(existing) or "none",
-            "{CAP}": str(FINDING_CAP),
+            "{CAP}": str(FINDING_CAP), "{COMMIT}": intake["commit"],
             "{NEXT}": f"{max([int(e) for e in existing if e.isdigit()], default=0) + 1}."}
     return re.sub("|".join(map(re.escape, subs)), lambda m: subs[m.group()], t)  # one pass: answers may contain braces
 
@@ -195,6 +197,7 @@ def run(a) -> None:
         raise ValueError(f"stage is {d['stage']!r}; run needs baseline-ok (or ran, to re-run)")
     findings = ws / "out" / "findings"
     existing = sorted(f.name for f in findings.iterdir() if f.is_dir()) if findings.is_dir() else []
+    (ws / "out" / "summary.json").unlink(missing_ok=True)  # a crashed re-run must not report the old count
     t0 = time.time()
     r = subprocess.run(run_argv(ws, render_prompt(ws, d, existing), a.budget), env=run_env(ws, dict(os.environ)),
                        cwd=ws, capture_output=True, text=True)
