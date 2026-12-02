@@ -106,6 +106,9 @@ def _safe_repo_path(root: Path, rel_path: str) -> Path | None:
         path_resolved.relative_to(root_resolved)
     except ValueError:
         return None
+    # git executes hooks/config under .git (core.fsmonitor, hooks/*), so it is never a valid target
+    if any(part.lower() == ".git" for part in path_resolved.relative_to(root_resolved).parts):
+        return None
     return path_resolved
 
 
