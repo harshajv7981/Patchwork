@@ -68,6 +68,13 @@ def candidate_pythons(spec: str | None, available: list[str]) -> list[str]:
 MAX_PYTHON_TRIES = 4  # dependency-resolution failures are fast, so trying every built version is cheap
 
 
+def pythons_to_try(forced: str | None, spec: str | None, available: list[str]) -> list[str]:
+    """--python X.Y wins over requires-python; empty if that image isn't built."""
+    if forced:
+        return [forced] if forced in available else []
+    return candidate_pythons(spec, available)[:MAX_PYTHON_TRIES]
+
+
 def run_once(sb, src: Path, args, version: str, spec: str | None) -> dict:
     """One full check on a throwaway copy of the checkout."""
     work = Path(tempfile.mkdtemp(prefix="patchwork_bot_"))
@@ -93,19 +100,25 @@ def main() -> int:
     p.add_argument("--tests", nargs="*", default=[])
     p.add_argument("--timeout", type=int, default=300)
     p.add_argument("--dep-timeout", type=int, help="seconds for the dependency install (heavy deps like torch)")
+    p.add_argument("--allow-source-builds", action="store_true", help="build sdist-only deps in a separate repo-free container")
+    p.add_argument("--python", help="force the sandbox image version, e.g. 3.13 (overrides requires-python)")
     args = p.parse_args()
 
     src = Path(args.checkout).resolve()
     spec = requires_python(src)
-    versions = candidate_pythons(spec, built_pythons())[:MAX_PYTHON_TRIES]
+    versions = pythons_to_try(args.python, spec, built_pythons())
     if not versions:
-        print(json.dumps({"setup_error": True, "passed": False,
-                          "reason": f"no sandbox image satisfies requires-python {spec!r}"}))
+        reason = (f"no sandbox image for --python {args.python}" if args.python
+                  else f"no sandbox image satisfies requires-python {spec!r}")
+        print(json.dumps({"setup_error": True, "passed": False, "reason": reason}))
         return 2
     sys.path.insert(0, str(PATCHWORK_ROOT / "backend"))
     from app import sandbox_service as sb
     if args.dep_timeout:
         sb.SANDBOX_DEPENDENCY_TIMEOUT_SECONDS = args.dep_timeout
+
+    if args.allow_source_builds:
+        sb.SANDBOX_ALLOW_SOURCE_BUILDS = True
 
     tried = []
     for version in versions:

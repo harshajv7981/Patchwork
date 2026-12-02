@@ -65,6 +65,8 @@ SANDBOX_ENV_KEYS = {"VIRTUAL_ENV", "CONDA_PREFIX", "CONDA_DEFAULT_ENV"}
 MAX_SANDBOX_MEMORY_MB = 512
 MAX_SANDBOX_OUTPUT_BYTES = 1_000_000
 SANDBOX_DEPENDENCY_TIMEOUT_SECONDS = 180
+# Opt-in (client audits): build sdist-only packages in a separate code-free container.
+SANDBOX_ALLOW_SOURCE_BUILDS = False
 MAX_HEAL_ATTEMPTS: int | None = None  # None -> OPENROUTER_HEAL_MAX_ATTEMPTS (default 3)
 TERMINAL_COMMANDS = {"python", "python3", "pytest", "node", "npm", "npx", "go", "cargo", "make"}
 
@@ -131,13 +133,15 @@ def _run_cmd(
     env_extra: dict[str, str] | None = None,
     runtime: str | None = None,
     network: bool = False,
+    pip_cache: Path | None = None,
 ) -> tuple[int, str, str, float]:
     """Execute command with timeout and return (exit_code, stdout, stderr, duration).
 
     In Docker mode `network=True` enables outbound network for that one run. It is only
-    used for the wheel-only dependency install, so it runs outside the repo: no repo
-    paths on sys.path, no repo pip config, and a shared pip download cache that no
-    repo code ever runs next to. Tests always run with the network off.
+    used for dependency installs, which run outside the repo: no repo paths on sys.path,
+    no repo pip config. The wheel-only install uses a shared pip download cache that no
+    repo code ever runs next to; the opt-in source-build step gets its own throwaway
+    cache instead. Tests always run with the network off.
     """
     runtime = (runtime or SANDBOX_RUNTIME).lower()
     env = _make_sandbox_env(cwd, env_extra)
@@ -153,11 +157,12 @@ def _run_cmd(
             # pip's download/unpack temp files go on the host-backed cache volume: the
             # in-memory /tmp counts against the container's memory cap and is far too
             # small for projects with large wheels.
-            (PIP_CACHE_DIR / ".tmp").mkdir(parents=True, exist_ok=True)
+            pip_cache = pip_cache or PIP_CACHE_DIR
+            (pip_cache / ".tmp").mkdir(parents=True, exist_ok=True)
             run_args = [
                 "--network=bridge",
                 "--tmpfs", "/tmp:rw,nosuid,size=256m",
-                "-v", f"{PIP_CACHE_DIR}:/pip-cache:rw",
+                "-v", f"{pip_cache}:/pip-cache:rw",
                 "-w", "/tmp",
                 "-e", "HOME=/tmp",
                 "-e", "PIP_CACHE_DIR=/pip-cache",
@@ -449,6 +454,44 @@ def _check_security(sandbox_dir: Path, target_files: list[str], runtime: str) ->
     }
 
 
+def _install_with_source_builds(sandbox_dir: Path, specs: list[str]) -> tuple[int, str, str]:
+    """Build wheels (sdists included) with network in a container that never sees the repo,
+    then install them offline into the repo's venv. Only an empty wheelhouse and a throwaway
+    pip cache are mounted for the build; the shared cache is never used."""
+    with tempfile.TemporaryDirectory() as wheelhouse, tempfile.TemporaryDirectory() as build_cache:
+        code, out, err, _ = _run_cmd(
+            ["sh", "-c", 'exec python -I -m pip wheel --disable-pip-version-check -w /workspace "$@"', "sh", *specs],
+            cwd=Path(wheelhouse),
+            network=True,
+            pip_cache=Path(build_cache),
+            runtime="docker",
+            timeout=SANDBOX_DEPENDENCY_TIMEOUT_SECONDS,
+        )
+        if code != 0:
+            return code, out, err
+        # The checkout is repo-controlled: a symlink here would redirect the copies to host paths.
+        wheels = sandbox_dir / ".patchwork-wheels"
+        if wheels.is_symlink() or wheels.is_file():
+            wheels.unlink()
+        elif wheels.exists():
+            shutil.rmtree(wheels)
+        wheels.mkdir()
+        for wheel in Path(wheelhouse).glob("*.whl"):
+            if wheel.is_file() and not wheel.is_symlink():  # the build container controls this dir
+                shutil.copy2(wheel, wheels)
+    script = (
+        f'python -I -m venv /workspace/{DOCKER_VENV_DIR} && exec "$0" -I -m pip install '
+        '--disable-pip-version-check --no-index --find-links /workspace/.patchwork-wheels "$@"'
+    )
+    code, out, err, _ = _run_cmd(
+        ["sh", "-c", script, DOCKER_VENV_PYTHON, *specs],
+        cwd=sandbox_dir,
+        runtime="docker",
+        timeout=SANDBOX_DEPENDENCY_TIMEOUT_SECONDS,
+    )
+    return code, out, err
+
+
 def _prepare_docker_test_environment(
     sandbox_dir: Path,
     pyproject: Path,
@@ -464,7 +507,8 @@ def _prepare_docker_test_environment(
 
     ponytail: dependencies must be declared statically (requirements files or a PEP 621
     [project] table); setup.py-only, dynamic or Poetry-table deps are reported as a setup
-    error, and packages that only ship sdists fail the wheel-only install. Heavy installs
+    error, and packages that only ship sdists fail the wheel-only install unless SANDBOX_ALLOW_SOURCE_BUILDS
+    is on (then they build in a separate repo-free container). Heavy installs
     can still hit the 512MB cap. Upgrade path: bake common deps into the image.
     """
     manager = "pip (docker, wheels only)"
@@ -515,13 +559,17 @@ def _prepare_docker_test_environment(
         f"python -I -m venv /workspace/{DOCKER_VENV_DIR} && exec \"$0\" -I -m pip install "
         "--disable-pip-version-check --only-binary=:all: \"$@\""
     )
-    code, out, err, _ = _run_cmd(
-        ["sh", "-c", script, DOCKER_VENV_PYTHON, *dict.fromkeys(specs)],
-        cwd=sandbox_dir,
-        timeout=SANDBOX_DEPENDENCY_TIMEOUT_SECONDS,
-        runtime="docker",
-        network=True,
-    )
+    if SANDBOX_ALLOW_SOURCE_BUILDS:
+        manager = "pip (docker, source builds in a separate container)"
+        code, out, err = _install_with_source_builds(sandbox_dir, list(dict.fromkeys(specs)))
+    else:
+        code, out, err, _ = _run_cmd(
+            ["sh", "-c", script, DOCKER_VENV_PYTHON, *dict.fromkeys(specs)],
+            cwd=sandbox_dir,
+            timeout=SANDBOX_DEPENDENCY_TIMEOUT_SECONDS,
+            runtime="docker",
+            network=True,
+        )
     if code == 0 and offline:
         editables = [
             arg
