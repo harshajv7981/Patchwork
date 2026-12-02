@@ -162,6 +162,63 @@ docs = ["sphinx"]
         self.assertIn("No matching distribution", setup_error)
 
 
+class SourceBuildTests(unittest.TestCase):
+    def _run(self, allow=True, build_result=None):
+        calls = []
+        seen = {}
+
+        def fake(cmd, cwd, timeout=30, env_extra=None, runtime=None, network=False, **kw):
+            calls.append({"cmd": cmd, "cwd": cwd, "network": network, "pip_cache": kw.get("pip_cache")})
+            if network and build_result:
+                return build_result
+            if network:
+                (cwd / "x-1.0-py3-none-any.whl").write_text("")
+            else:
+                seen["wheel"] = (sandbox / ".patchwork-wheels" / "x-1.0-py3-none-any.whl").is_file()
+            return 0, "", "", 0.1
+
+        with tempfile.TemporaryDirectory() as d:
+            sandbox = Path(d)
+            (sandbox / "requirements.txt").write_text("langdetect==1.0.9\n")
+            with patch.object(sandbox_service, "_run_cmd", side_effect=fake), \
+                    patch.object(sandbox_service, "SANDBOX_ALLOW_SOURCE_BUILDS", allow):
+                _, _, setup_error = sandbox_service._prepare_test_environment(sandbox, "docker")
+        return sandbox, setup_error, calls, seen
+
+    def test_build_step_sees_no_client_code_and_no_shared_cache(self):
+        sandbox, _, calls, _ = self._run()
+        build = calls[0]
+        self.assertTrue(build["network"])
+        self.assertNotEqual(build["cwd"], sandbox.resolve())
+        self.assertNotIn(sandbox.resolve(), build["cwd"].parents)
+        self.assertIn("pip wheel", build["cmd"][2])
+        self.assertNotIn("--only-binary", build["cmd"][2])
+        self.assertIsNotNone(build["pip_cache"])
+        self.assertNotEqual(build["pip_cache"], sandbox_service.PIP_CACHE_DIR)
+
+    def test_install_step_is_offline_from_the_wheelhouse(self):
+        sandbox, _, calls, seen = self._run()
+        install = calls[1]
+        self.assertFalse(install["network"])
+        self.assertEqual(install["cwd"], sandbox.resolve())
+        self.assertIn("--no-index", install["cmd"][2])
+        self.assertIn("--find-links /workspace/.patchwork-wheels", install["cmd"][2])
+        self.assertTrue(seen["wheel"])
+
+    def test_failed_build_is_a_setup_error_and_cleans_up(self):
+        _, setup_error, calls, _ = self._run(build_result=(1, "", "Failed to build foo", 0.1))
+        self.assertIn("Failed to build foo", setup_error)
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(calls[0]["cwd"].exists())
+        self.assertFalse(calls[0]["pip_cache"].exists())
+
+    def test_default_stays_wheel_only(self):
+        _, _, calls, _ = self._run(allow=False)
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0]["network"])
+        self.assertIn("--only-binary=:all:", calls[0]["cmd"][2])
+
+
 class DockerRunFlagsTests(unittest.TestCase):
     def _docker_cmd(self, cmd, network):
         with tempfile.TemporaryDirectory() as cache, patch.object(sandbox_service, "PIP_CACHE_DIR", Path(cache)), \
@@ -185,6 +242,13 @@ class DockerRunFlagsTests(unittest.TestCase):
             cmd = self._docker_cmd(["sh", "-c", "true"], network=network)
             self.assertIn("--cap-drop=ALL", cmd)
             self.assertEqual(cmd[cmd.index("--user") + 1], f"{os.getuid()}:{os.getgid()}")
+
+    def test_network_run_mounts_the_given_pip_cache(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
+            sandbox_service._run_cmd(["sh", "-c", "true"], cwd=Path("."), runtime="docker", network=True, pip_cache=Path(d))
+        cmd = run.call_args.args[0]
+        self.assertIn(f"{d}:/pip-cache:rw", cmd)
+        self.assertNotIn(f"{sandbox_service.PIP_CACHE_DIR}:/pip-cache:rw", cmd)
 
     def test_network_runs_keep_the_repo_off_sys_path_and_pip_config(self):
         cmd = self._docker_cmd(["sh", "-c", "true"], network=True)

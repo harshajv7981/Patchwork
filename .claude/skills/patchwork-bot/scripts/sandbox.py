@@ -100,6 +100,7 @@ def main() -> int:
     p.add_argument("--tests", nargs="*", default=[])
     p.add_argument("--timeout", type=int, default=300)
     p.add_argument("--dep-timeout", type=int, help="seconds for the dependency install (heavy deps like torch)")
+    p.add_argument("--allow-source-builds", action="store_true", help="build sdist-only deps in a separate repo-free container")
     p.add_argument("--python", help="force the sandbox image version, e.g. 3.13 (overrides requires-python)")
     args = p.parse_args()
 
@@ -115,6 +116,9 @@ def main() -> int:
     from app import sandbox_service as sb
     if args.dep_timeout:
         sb.SANDBOX_DEPENDENCY_TIMEOUT_SECONDS = args.dep_timeout
+
+    if args.allow_source_builds:
+        sb.SANDBOX_ALLOW_SOURCE_BUILDS = True
 
     tried = []
     for version in versions:
