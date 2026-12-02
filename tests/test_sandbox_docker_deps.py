@@ -163,7 +163,7 @@ docs = ["sphinx"]
 
 
 class SourceBuildTests(unittest.TestCase):
-    def _run(self, allow=True, build_result=None, setup=None):
+    def _run(self, allow=True, build_result=None, setup=None, plant=None):
         calls = []
         seen = {}
 
@@ -173,8 +173,12 @@ class SourceBuildTests(unittest.TestCase):
                 return build_result
             if network:
                 (cwd / "x-1.0-py3-none-any.whl").write_text("")
+                if plant:
+                    plant(cwd)
             else:
                 seen["wheel"] = (sandbox / ".patchwork-wheels" / "x-1.0-py3-none-any.whl").is_file()
+                seen["wheel_text"] = "".join(
+                    f.read_text() for f in (sandbox / ".patchwork-wheels").rglob("*") if f.is_file())
                 seen["wheels_is_symlink"] = (sandbox / ".patchwork-wheels").is_symlink()
             return 0, "", "", 0.1
 
@@ -230,6 +234,18 @@ class SourceBuildTests(unittest.TestCase):
         self.assertIsNone(setup_error)
         self.assertEqual(len(calls), 2)
         self.assertTrue(seen["wheel"])
+
+    def test_symlinked_wheel_from_the_build_container_is_not_followed(self):
+        with tempfile.TemporaryDirectory() as host:
+            secret = Path(host) / "id_ed25519"
+            secret.write_text("TOPSECRET")
+
+            def plant(cwd, **kw):
+                (cwd / "evil.whl").symlink_to(secret)
+
+            _, setup_error, _, seen = self._run(plant=plant)
+            self.assertIsNone(setup_error)
+            self.assertNotIn("TOPSECRET", seen["wheel_text"])
 
     def test_default_stays_wheel_only(self):
         _, _, calls, _ = self._run(allow=False)

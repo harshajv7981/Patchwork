@@ -138,9 +138,10 @@ def _run_cmd(
     """Execute command with timeout and return (exit_code, stdout, stderr, duration).
 
     In Docker mode `network=True` enables outbound network for that one run. It is only
-    used for the wheel-only dependency install, so it runs outside the repo: no repo
-    paths on sys.path, no repo pip config, and a shared pip download cache that no
-    repo code ever runs next to. Tests always run with the network off.
+    used for dependency installs, which run outside the repo: no repo paths on sys.path,
+    no repo pip config. The wheel-only install uses a shared pip download cache that no
+    repo code ever runs next to; the opt-in source-build step gets its own throwaway
+    cache instead. Tests always run with the network off.
     """
     runtime = (runtime or SANDBOX_RUNTIME).lower()
     env = _make_sandbox_env(cwd, env_extra)
@@ -476,7 +477,8 @@ def _install_with_source_builds(sandbox_dir: Path, specs: list[str]) -> tuple[in
             shutil.rmtree(wheels)
         wheels.mkdir()
         for wheel in Path(wheelhouse).glob("*.whl"):
-            shutil.copy2(wheel, wheels)
+            if wheel.is_file() and not wheel.is_symlink():  # the build container controls this dir
+                shutil.copy2(wheel, wheels)
     script = (
         f'python -I -m venv /workspace/{DOCKER_VENV_DIR} && exec "$0" -I -m pip install '
         '--disable-pip-version-check --no-index --find-links /workspace/.patchwork-wheels "$@"'
