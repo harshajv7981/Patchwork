@@ -468,8 +468,13 @@ def _install_with_source_builds(sandbox_dir: Path, specs: list[str]) -> tuple[in
         )
         if code != 0:
             return code, out, err
+        # The checkout is repo-controlled: a symlink here would redirect the copies to host paths.
         wheels = sandbox_dir / ".patchwork-wheels"
-        wheels.mkdir(exist_ok=True)
+        if wheels.is_symlink() or wheels.is_file():
+            wheels.unlink()
+        elif wheels.exists():
+            shutil.rmtree(wheels)
+        wheels.mkdir()
         for wheel in Path(wheelhouse).glob("*.whl"):
             shutil.copy2(wheel, wheels)
     script = (

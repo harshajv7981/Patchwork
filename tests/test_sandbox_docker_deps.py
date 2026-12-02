@@ -163,7 +163,7 @@ docs = ["sphinx"]
 
 
 class SourceBuildTests(unittest.TestCase):
-    def _run(self, allow=True, build_result=None):
+    def _run(self, allow=True, build_result=None, setup=None):
         calls = []
         seen = {}
 
@@ -175,11 +175,14 @@ class SourceBuildTests(unittest.TestCase):
                 (cwd / "x-1.0-py3-none-any.whl").write_text("")
             else:
                 seen["wheel"] = (sandbox / ".patchwork-wheels" / "x-1.0-py3-none-any.whl").is_file()
+                seen["wheels_is_symlink"] = (sandbox / ".patchwork-wheels").is_symlink()
             return 0, "", "", 0.1
 
         with tempfile.TemporaryDirectory() as d:
             sandbox = Path(d)
             (sandbox / "requirements.txt").write_text("langdetect==1.0.9\n")
+            if setup:
+                setup(sandbox)
             with patch.object(sandbox_service, "_run_cmd", side_effect=fake), \
                     patch.object(sandbox_service, "SANDBOX_ALLOW_SOURCE_BUILDS", allow):
                 _, _, setup_error = sandbox_service._prepare_test_environment(sandbox, "docker")
@@ -211,6 +214,22 @@ class SourceBuildTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertFalse(calls[0]["cwd"].exists())
         self.assertFalse(calls[0]["pip_cache"].exists())
+
+    def test_repo_symlinked_wheels_dir_cannot_redirect_writes_outside(self):
+        with tempfile.TemporaryDirectory() as outside:
+            _, setup_error, _, seen = self._run(
+                setup=lambda sb: (sb / ".patchwork-wheels").symlink_to(outside, target_is_directory=True))
+            self.assertIsNone(setup_error)
+            self.assertEqual(os.listdir(outside), [])
+            self.assertFalse(seen["wheels_is_symlink"])
+            self.assertTrue(seen["wheel"])
+
+    def test_repo_file_named_wheels_dir_is_replaced_not_a_crash(self):
+        sandbox, setup_error, calls, seen = self._run(
+            setup=lambda sb: (sb / ".patchwork-wheels").write_text("junk"))
+        self.assertIsNone(setup_error)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(seen["wheel"])
 
     def test_default_stays_wheel_only(self):
         _, _, calls, _ = self._run(allow=False)
