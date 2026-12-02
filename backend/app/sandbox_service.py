@@ -1004,8 +1004,9 @@ def _run_pytest_suite(
     # fall back to some other test dir and report green on tests nobody asked for.
     targeted_tests = [
         f for f in target_files
-        if "test" in f.lower()
-        and ((f.endswith(".py") and (sandbox_dir / f).is_file()) or (sandbox_dir / f).is_dir())
+        if ((f.endswith(".py") and (sandbox_dir / f).is_file()
+             and (Path(f).name.startswith("test_") or Path(f).name.endswith("_test.py")))  # pytest's names, not "latest.py"
+            or ("test" in f.lower() and (sandbox_dir / f).is_dir()))
     ]
 
     cmd = [
