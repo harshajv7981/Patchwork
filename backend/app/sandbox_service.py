@@ -1320,6 +1320,12 @@ async def auto_heal_code(
     client = get_llm_client()
 
     test_output = sandbox_diagnostics.get("checks", {}).get("tests", {}).get("output", "")
+    # CI repair has no sandbox test output; its evidence is the failed workflow logs
+    if not test_output:
+        test_output = "\n\n".join(
+            f"[{f.get('name')}]\n{(f.get('logs') or '')[-6000:]}"
+            for f in sandbox_diagnostics.get("workflow_failures", [])
+        )
     syntax_errors = sandbox_diagnostics.get("checks", {}).get("syntax", {}).get("errors", [])
     lint_warnings = sandbox_diagnostics.get("checks", {}).get("linter", {}).get("warnings", [])
     type_errors = sandbox_diagnostics.get("checks", {}).get("type_check", {}).get("errors", [])
