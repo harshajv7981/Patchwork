@@ -85,6 +85,13 @@ def intake(a) -> None:
         repo, zip_sha = ws / "repo", None
         if src.suffix == ".bundle":
             git("clone", "--quiet", str(src), str(repo))
+            if subprocess.run(["git", "-C", str(repo), "rev-parse", "-q", "--verify", "HEAD"],
+                              capture_output=True).returncode:  # bundle made from branch names has no HEAD
+                heads = [h for h in git("-C", str(repo), "for-each-ref", "--format=%(refname:short)",
+                                        "refs/remotes/origin").split() if h != "origin/HEAD"]
+                if len(heads) != 1:
+                    raise ValueError("bundle has no HEAD and not exactly one branch; recreate it with --all or a single branch")
+                git("-C", str(repo), "checkout", "--quiet", "--detach", heads[0])
             git("-C", str(repo), "remote", "remove", "origin")
             kind = "bundle"
         else:

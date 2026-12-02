@@ -57,6 +57,15 @@ for name, members in (("gitdir", {".gitattributes": "* filter=x\n", ".GIT/config
             z.writestr(n, c)
     assert audit.main(["intake", "c-006", zp, "--python", "3.14", "--answers", answers]) == 1, name
     assert not audit.workspace("c-006").exists() and not marker.exists(), name
+# bundles made from branch names carry no HEAD
+subprocess.run(git + ["branch", "br1"], check=True); subprocess.run(git + ["branch", "br2"], check=True)
+nohead, two = str(fx / "nohead.bundle"), str(fx / "two.bundle")
+subprocess.run(git + ["bundle", "create", "-q", nohead, "br1"], check=True)
+subprocess.run(git + ["bundle", "create", "-q", two, "br1", "br2"], check=True)
+assert audit.main(["intake", "c-007", nohead, "--python", "3.14", "--answers", answers]) == 0
+assert audit.load("c-007")["commit"] == bundle_head and (audit.workspace("c-007") / "repo" / "a.py").is_file()
+assert audit.main(["intake", "c-008", two, "--python", "3.14", "--answers", answers]) == 1
+assert not audit.workspace("c-008").exists()
 assert audit.main(["intake", "c-003", bundle, "--python", "3.11", "--answers", answers]) == 1
 assert audit.main(["intake", "c-004", good_zip, "--python", "3.13", "--answers", answers]) == 0
 assert len(audit.load("c-004")["zip_sha256"]) == 64
