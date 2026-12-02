@@ -7,6 +7,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -25,6 +26,31 @@ GIT_NAME, GIT_EMAIL = "harshajv7981", "87539405+harshajv7981@users.noreply.githu
 
 def home() -> Path:
     return Path(os.environ.get("CLIENT_AUDITS_HOME") or Path.home() / ".client-audits")
+
+
+def private_home() -> Path:
+    """The audit home, created if needed and kept owner-only (it holds the ledger and denylist)."""
+    h = home()
+    h.mkdir(parents=True, exist_ok=True)
+    h.chmod(0o700)
+    return h
+
+
+def denylist() -> list[list[str]]:
+    """Real client names (one per line in home()/denylist.txt), each as lowercase word tokens."""
+    try:
+        lines = (home() / "denylist.txt").read_text().splitlines()
+    except FileNotFoundError:
+        return []
+    return [t for t in (words(l) for l in lines if not l.lstrip().startswith("#")) if t]
+
+
+def words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
+def numeric(name: str) -> bool:
+    return name.isascii() and name.isdigit()
 
 
 def workspace(client_id: str) -> Path:
@@ -55,13 +81,15 @@ def save(client_id, data) -> None:
 
 
 def ledger_add(event: dict) -> None:
-    home().mkdir(parents=True, exist_ok=True)
-    with open(home() / "ledger.jsonl", "a") as f:
+    fd = os.open(private_home() / "ledger.jsonl", os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "a") as f:
         f.write(json.dumps({**event, "date": now()}) + "\n")
 
 
 def git(*args, cwd=None):
-    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+    # Client content: never run the operator's global hooks (core.hooksPath) on it.
+    return subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=cwd, check=True,
+                          capture_output=True, text=True).stdout.strip()
 
 
 def intake(a) -> None:
@@ -70,13 +98,18 @@ def intake(a) -> None:
         raise ValueError(f"{ws} already exists; never overwritten")
     if a.python not in SUPPORTED_PYTHONS:
         raise ValueError(f"python {a.python} not in {SUPPORTED_PYTHONS}")
+    if not denylist():
+        raise ValueError(f"add the client's real name(s) to {home() / 'denylist.txt'} first, one per line: "
+                         "the commit guard keeps them out of the public Patchwork repo")
     answers = json.loads(Path(a.answers).read_text())
+    if not isinstance(answers, dict):
+        raise ValueError("answers must be a JSON object")
     if missing := [k for k in ANSWER_KEYS if k not in answers]:
         raise ValueError(f"answers missing {missing}")
     src = Path(a.source)
     if src.suffix not in (".bundle", ".zip"):
         raise ValueError("source must be a .bundle or .zip")
-    ws.parent.mkdir(parents=True, exist_ok=True)
+    private_home()
     ws.mkdir(mode=0o700)
     try:
         ws.chmod(0o700)  # mkdir mode is masked by umask
@@ -84,7 +117,7 @@ def intake(a) -> None:
         (ws / "tmp").mkdir()
         repo, zip_sha = ws / "repo", None
         if src.suffix == ".bundle":
-            git("clone", "--quiet", str(src), str(repo))
+            git("clone", "--quiet", "--template=", str(src), str(repo))  # no template hooks either
             if subprocess.run(["git", "-C", str(repo), "rev-parse", "-q", "--verify", "HEAD"],
                               capture_output=True).returncode:  # bundle made from branch names has no HEAD
                 heads = [h for h in git("-C", str(repo), "for-each-ref", "--format=%(refname:short)",
@@ -103,13 +136,13 @@ def intake(a) -> None:
                     if not (repo / n).resolve().is_relative_to(repo.resolve()):
                         raise ValueError(f"zip member {n!r} escapes repo/")
                 z.extractall(repo)
-            git("init", "--quiet", str(repo))
+            git("init", "--quiet", "--template=", str(repo))
             kind = "zip"
         git("-C", str(repo), "config", "user.name", GIT_NAME)
         git("-C", str(repo), "config", "user.email", GIT_EMAIL)
         if kind == "zip":
-            git("-C", str(repo), "-c", "core.hooksPath=/dev/null", "add", "-A")
-            git("-C", str(repo), "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--allow-empty", "-m", "baseline")
+            git("-C", str(repo), "add", "-A")
+            git("-C", str(repo), "commit", "--quiet", "--allow-empty", "-m", "baseline")
         save(a.id, {"id": a.id, "source_kind": kind, "commit": git("-C", str(repo), "rev-parse", "HEAD"),
                     "zip_sha256": zip_sha, "python": a.python, "answers": answers,
                     "stage": "intake", "dates": {"intake": now()}})
@@ -120,6 +153,8 @@ def intake(a) -> None:
 
 def mark(a) -> None:
     d = load(a.id)
+    if d["stage"] not in ("intake", "baseline-ok", "refused"):
+        raise ValueError(f"stage is {d['stage']!r}; mark only before the first run")
     d["stage"] = a.stage
     if a.note:
         d["note"] = a.note
@@ -131,7 +166,13 @@ def status(a) -> None:
     for p in sorted(home().glob("c-*/intake.json")) if home().exists() else []:
         if a.id and p.parent.name != a.id:
             continue
-        d = json.loads(p.read_text())
+        try:
+            d = json.loads(p.read_text())
+            d["id"], d["stage"]
+        except (OSError, ValueError, KeyError, TypeError):
+            rows.append({"id": p.parent.name, "stage": "unreadable", "last_cost_usd": None,
+                         "last_seconds": None, "proven": None})
+            continue
         out = p.parent / "out"
 
         def read(name):
@@ -150,7 +191,11 @@ def status(a) -> None:
 
 
 def delivered(a) -> None:
+    if not (math.isfinite(a.paid) and a.paid >= 0):
+        raise ValueError(f"--paid must be a non-negative amount, not {a.paid}")
     d = load(a.id)
+    if d["stage"] != "ran":
+        raise ValueError(f"stage is {d['stage']!r}; deliver only after a run")
     d["stage"] = "delivered"
     d["dates"]["delivered"] = now()
     save(a.id, d)
@@ -170,6 +215,7 @@ def run_argv(ws: Path, prompt: str, budget_usd: float) -> list[str]:
             "--disallowedTools", "Bash(gh:*)", "Bash(gh *)", "Bash(git push:*)", "Bash(git push *)",
             "WebFetch", "WebSearch", f"Edit(/{PW}/**)", f"Write(/{PW}/**)",  # //abs/path = absolute-path rule
             "--strict-mcp-config", "--permission-mode", "dontAsk",  # no user MCP servers/connectors, no prompts
+            "--safe-mode",  # no user CLAUDE.md/hooks/plugins, and no CLAUDE.md planted in the client repo
             "--add-dir", str(PW), "--add-dir", str(ws)]
 
 
@@ -179,7 +225,8 @@ def run_env(ws: Path, base: dict) -> dict:
     (tmp / "gh").mkdir(parents=True, exist_ok=True)
     (tmp / "gitconfig").write_text("")
     return {**env, "TMPDIR": str(tmp), "GH_CONFIG_DIR": str(tmp / "gh"),
-            "GIT_CONFIG_GLOBAL": str(tmp / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}
+            "GIT_CONFIG_GLOBAL": str(tmp / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_SSH_COMMAND": "false", "GIT_TERMINAL_PROMPT": "0"}  # no SSH pushes, no credential prompts
 
 
 def render_prompt(ws: Path, intake: dict, existing: list) -> str:
@@ -187,7 +234,7 @@ def render_prompt(ws: Path, intake: dict, existing: list) -> str:
     subs = {"{WS}": str(ws), "{PW}": str(PW), "{PYTHON}": intake["python"],
             "{ANSWERS}": json.dumps(intake["answers"], indent=2), "{EXISTING}": ", ".join(existing) or "none",
             "{CAP}": str(FINDING_CAP), "{COMMIT}": intake["commit"],
-            "{NEXT}": f"{max([int(e) for e in existing if e.isdigit()], default=0) + 1}."}
+            "{NEXT}": f"{max([int(e) for e in existing if numeric(e)], default=0) + 1}."}
     return re.sub("|".join(map(re.escape, subs)), lambda m: subs[m.group()], t)  # one pass: answers may contain braces
 
 
@@ -195,8 +242,11 @@ def run(a) -> None:
     ws, d = workspace(a.id), load(a.id)
     if d["stage"] not in ("baseline-ok", "ran"):
         raise ValueError(f"stage is {d['stage']!r}; run needs baseline-ok (or ran, to re-run)")
+    if (ws / "tmp").is_symlink():
+        raise ValueError(f"{ws / 'tmp'} is a symlink; refusing to write or empty it")
     findings = ws / "out" / "findings"
-    existing = sorted(f.name for f in findings.iterdir() if f.is_dir()) if findings.is_dir() else []
+    existing = sorted((f.name for f in findings.iterdir() if f.is_dir()),
+                      key=lambda n: (0, int(n), n) if numeric(n) else (1, 0, n)) if findings.is_dir() else []
     (ws / "out" / "summary.json").unlink(missing_ok=True)  # a crashed re-run must not report the old count
     t0 = time.time()
     r = subprocess.run(run_argv(ws, render_prompt(ws, d, existing), a.budget), env=run_env(ws, dict(os.environ)),
@@ -239,15 +289,48 @@ def wipe(a) -> None:
     if not a.yes:
         raise ValueError("pass --yes to delete the workspace")
     for p in (ws, *cli_dirs(ws)):
+        if p.is_symlink():  # something planted a link here: remove the link, never what it points at
+            p.unlink()
+            continue
         r = p.resolve()
-        if contained(p):
-            if r.exists():
-                if r == ws.resolve():  # intake.json goes last so a failed wipe can be retried
-                    for c in r.iterdir():
-                        if c.name != "intake.json":
-                            shutil.rmtree(c) if c.is_dir() and not c.is_symlink() else c.unlink()
-                shutil.rmtree(r)  # failure propagates: no "wiped" event for a partial wipe
+        if not contained(p):
+            print(f"audit: skipped {p}: outside the audit home, ~/.claude/projects and /tmp", file=sys.stderr)
+        elif r.exists():
+            if r == ws.resolve():  # intake.json goes last so a failed wipe can be retried
+                for c in r.iterdir():
+                    if c.name != "intake.json":
+                        shutil.rmtree(c) if c.is_dir() and not c.is_symlink() else c.unlink()
+            shutil.rmtree(r)  # failure propagates: no "wiped" event for a partial wipe
     ledger_add({"id": a.id, "event": "wiped"})
+
+
+def guard(a) -> None:
+    """Refuse a commit that adds a denylisted client name (pre-commit: --staged; commit-msg: --message)."""
+    terms = denylist()
+    if not terms:
+        return  # no clients yet: nothing to guard
+    lines: list[tuple[str, str]] = []  # (where, text)
+    if a.staged:
+        path = "?"
+        diff = subprocess.run(["git", "-C", a.repo, "diff", "--cached", "--no-color", "--no-ext-diff", "-U0"],
+                              check=True, capture_output=True, text=True, errors="replace").stdout
+        for l in diff.splitlines():
+            if l.startswith("+++ "):
+                path = l[6:] if l.startswith("+++ b/") else l[4:]
+            elif l.startswith("+"):
+                lines.append((path, l[1:]))
+    if a.message:
+        lines += [("commit message", l) for l in Path(a.message).read_text(errors="replace").splitlines()
+                  if not l.startswith("#")]  # git strips comment lines from the message
+    hits = []
+    for where, text in lines:
+        toks = words(text)
+        for t in terms:
+            if any(toks[i:i + len(t)] == t for i in range(len(toks) - len(t) + 1)):
+                hits.append(f"{where}: {' '.join(t)}")
+    if hits:
+        raise ValueError("a denylisted client name would be committed to this public repo:\n  "
+                         + "\n  ".join(dict.fromkeys(hits)) + "\nremove it (use the client id, e.g. c-007)")
 
 
 def main(argv=None) -> int:
@@ -267,6 +350,9 @@ def main(argv=None) -> int:
     p.add_argument("id"); p.add_argument("--paid", type=float, required=True); p.set_defaults(fn=delivered)
     p = sub.add_parser("wipe")
     p.add_argument("id"); p.add_argument("--yes", action="store_true"); p.set_defaults(fn=wipe)
+    p = sub.add_parser("guard")
+    p.add_argument("--repo", default="."); p.add_argument("--staged", action="store_true")
+    p.add_argument("--message"); p.set_defaults(fn=guard)
     a = ap.parse_args(argv)
     try:
         a.fn(a)
