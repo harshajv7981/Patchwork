@@ -224,6 +224,8 @@ async def implement_feature(
             options=_json_options({"temperature": 0.1, "num_predict": 512}),
         )
         sel_data = _extract_json_block(sel_resp.response)
+        if not isinstance(sel_data, dict):  # the model may answer with a bare list
+            sel_data = {}
         suggested_files = sel_data.get("files", [])[:MAX_FILES]
 
     file_contents: dict[str, str] = {}
@@ -293,14 +295,17 @@ async def implement_feature(
     pr_title = pr_title_match.group(1).strip() if pr_title_match else f"Feat: {feature_title}"
     pr_title = pr_title.strip('"\'')
 
+    # dedent only strips what all lines share, so indent the multi-line text to match the template first
+    body_description = textwrap.indent(feature_description, " " * 8).lstrip()
+    body_analysis = textwrap.indent(analysis_text, " " * 8).lstrip()
     pr_body = textwrap.dedent(f"""
         ## Feature: {feature_title}
 
         ### Motivation & Overview
-        {feature_description}
+        {body_description}
 
         ### Implementation Details
-        {analysis_text}
+        {body_analysis}
 
         ### Verification
         - Review modified & added files

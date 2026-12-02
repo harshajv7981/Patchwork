@@ -1007,8 +1007,9 @@ def _run_pytest_suite(
     # fall back to some other test dir and report green on tests nobody asked for.
     targeted_tests = [
         f for f in target_files
-        if "test" in f.lower()
-        and ((f.endswith(".py") and (sandbox_dir / f).is_file()) or (sandbox_dir / f).is_dir())
+        if ((f.endswith(".py") and (sandbox_dir / f).is_file()
+             and (Path(f).name.startswith("test_") or Path(f).name.endswith("_test.py")))  # pytest's names, not "latest.py"
+            or ("test" in f.lower() and (sandbox_dir / f).is_dir()))
     ]
 
     cmd = [
@@ -1322,6 +1323,12 @@ async def auto_heal_code(
     client = get_llm_client()
 
     test_output = sandbox_diagnostics.get("checks", {}).get("tests", {}).get("output", "")
+    # CI repair has no sandbox test output; its evidence is the failed workflow logs
+    if not test_output:
+        test_output = "\n\n".join(
+            f"[{f.get('name')}]\n{(f.get('logs') or '')[-6000:]}"
+            for f in sandbox_diagnostics.get("workflow_failures", [])
+        )
     syntax_errors = sandbox_diagnostics.get("checks", {}).get("syntax", {}).get("errors", [])
     lint_warnings = sandbox_diagnostics.get("checks", {}).get("linter", {}).get("warnings", [])
     type_errors = sandbox_diagnostics.get("checks", {}).get("type_check", {}).get("errors", [])
