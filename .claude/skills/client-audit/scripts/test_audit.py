@@ -99,4 +99,40 @@ try:
 finally:
     stuck.chmod(0o700)
 assert audit.main(["wipe", "c-005", "--yes"]) == 0 and not audit.workspace("c-005").exists()
+# Task 5: run
+assert (audit.PW / ".claude/skills/patchwork-bot/SKILL.md").is_file()
+assert audit.main(["intake", "c-005", bundle, "--python", "3.14", "--answers", answers]) == 0
+ws = audit.workspace("c-005")
+assert audit.main(["run", "c-005"]) == 1  # stage is intake, not baseline-ok
+assert audit.main(["mark", "c-005", "baseline-ok"]) == 0
+from unittest import mock  # noqa: E402
+def fake(stdout, rc):
+    return mock.patch.object(audit.subprocess, "run", return_value=subprocess.CompletedProcess([], rc, stdout, ""))
+def ledger_lines():
+    return (audit.home() / "ledger.jsonl").read_text().splitlines()
+env = audit.run_env(ws, {"GH_TOKEN": "x", "GITHUB_TOKEN": "y", "PATH": "/bin"})
+assert "GH_TOKEN" not in env and "GITHUB_TOKEN" not in env and env["TMPDIR"] == str(ws / "tmp")
+assert env["GIT_CONFIG_NOSYSTEM"] == "1" and Path(env["GIT_CONFIG_GLOBAL"]).read_text() == ""
+argv = audit.run_argv(ws, "P", 25.0)
+assert argv[:3] == ["claude", "-p", "P"] and "Bash(gh:*)" in argv and "WebFetch" in argv
+assert argv[argv.index("--max-budget-usd") + 1] == "25.0"
+p = audit.render_prompt(ws, audit.load("c-005"), ["1"])
+for k in ("{WS}", "{PW}", "{PYTHON}", "{ANSWERS}", "{EXISTING}", "{CAP}"):
+    assert k not in p, k                         # every placeholder filled
+assert str(ws) in p and "--python 3.14" in p and "10" in p
+task_out = audit.cli_dirs(ws)[1]
+task_out.mkdir(parents=True, exist_ok=True)
+(ws / "tmp" / "junk").write_text("x")
+with fake(stdout=json.dumps({"total_cost_usd": 3.5, "num_turns": 3, "subagent_stats": {"spawned": 8}}), rc=0):
+    assert audit.main(["run", "c-005"]) == 0
+assert json.loads((ws / "out" / "cost.json").read_text())["total_cost_usd"] == 3.5
+assert audit.load("c-005")["stage"] == "ran" and not task_out.exists() and not (ws / "tmp" / "junk").exists()
+# Review Focus 5: a crash still records cost and keeps findings
+(ws / "out" / "findings" / "1").mkdir(parents=True)
+with fake(stdout="Error: budget exceeded", rc=1):
+    assert audit.main(["run", "c-005"]) == 1
+cost = json.loads((ws / "out" / "cost.json").read_text())
+assert cost["total_cost_usd"] is None and cost["exit_code"] == 1
+assert (ws / "out" / "findings" / "1").is_dir()
+assert [json.loads(l)["event"] for l in ledger_lines()][-2:] == ["run", "run"]
 print("ok")

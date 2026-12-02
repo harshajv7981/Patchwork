@@ -12,11 +12,14 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
 SUPPORTED_PYTHONS = ("3.12", "3.13", "3.14", "3.15")
 ANSWER_KEYS = ("deployment", "entry_points", "python_in_production", "private_index", "sensitive")
+FINDING_CAP, DEFAULT_BUDGET_USD = 10, 25.0
+PW = Path(__file__).resolve().parents[4]  # Patchwork repo root
 GIT_NAME, GIT_EMAIL = "harshajv7981", "87539405+harshajv7981@users.noreply.github.com"
 
 
@@ -147,6 +150,76 @@ def delivered(a) -> None:
     ledger_add({"id": a.id, "event": "delivered", "paid": a.paid})
 
 
+def contained(p: Path) -> bool:
+    """True if p sits strictly inside the audit home, the CLI projects dir or /tmp (never a root itself)."""
+    roots = [home().resolve(), (Path.home() / ".claude" / "projects").resolve(), Path("/tmp").resolve()]
+    r = p.resolve()
+    return any(r != root and r.is_relative_to(root) for root in roots)
+
+
+def run_argv(ws: Path, prompt: str, budget_usd: float) -> list[str]:
+    return ["claude", "-p", prompt, "--output-format", "json", "--max-budget-usd", str(budget_usd),
+            "--allowedTools", "Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent",
+            "--disallowedTools", "Bash(gh:*)", "Bash(gh *)", "Bash(git push:*)", "Bash(git push *)",
+            "WebFetch", "WebSearch", "--add-dir", str(PW), "--add-dir", str(ws)]
+
+
+def run_env(ws: Path, base: dict) -> dict:
+    env = {k: v for k, v in base.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN")}
+    tmp = ws / "tmp"
+    (tmp / "gh").mkdir(parents=True, exist_ok=True)
+    (tmp / "gitconfig").write_text("")
+    return {**env, "TMPDIR": str(tmp), "GH_CONFIG_DIR": str(tmp / "gh"),
+            "GIT_CONFIG_GLOBAL": str(tmp / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def render_prompt(ws: Path, intake: dict, existing: list) -> str:
+    t = (Path(__file__).resolve().parent.parent / "templates" / "run-prompt.md").read_text()
+    subs = {"{WS}": str(ws), "{PW}": str(PW), "{PYTHON}": intake["python"],
+            "{ANSWERS}": json.dumps(intake["answers"], indent=2), "{EXISTING}": ", ".join(existing) or "none",
+            "{CAP}": str(FINDING_CAP)}
+    return re.sub("|".join(map(re.escape, subs)), lambda m: subs[m.group()], t)  # one pass: answers may contain braces
+
+
+def run(a) -> None:
+    ws, d = workspace(a.id), load(a.id)
+    if d["stage"] not in ("baseline-ok", "ran"):
+        raise ValueError(f"stage is {d['stage']!r}; run needs baseline-ok (or ran, to re-run)")
+    findings = ws / "out" / "findings"
+    existing = sorted(f.name for f in findings.iterdir() if f.is_dir()) if findings.is_dir() else []
+    t0 = time.time()
+    r = subprocess.run(run_argv(ws, render_prompt(ws, d, existing), a.budget), env=run_env(ws, dict(os.environ)),
+                       cwd=ws, capture_output=True, text=True)
+    secs = round(time.time() - t0)
+    (ws / "out" / "run.json").write_text(r.stdout)
+    try:
+        j = json.loads(r.stdout)
+        if not isinstance(j, dict):
+            raise ValueError
+    except ValueError:
+        j = None
+    cost = {"total_cost_usd": (j or {}).get("total_cost_usd"), "seconds": secs, "turns": (j or {}).get("num_turns"),
+            "subagents": ((j or {}).get("subagent_stats") or {}).get("spawned"), "exit_code": r.returncode}
+    (ws / "out" / "cost.json").write_text(json.dumps(cost, indent=2))
+    try:
+        summ = json.loads((ws / "out" / "summary.json").read_text())
+        proven, dropped = summ.get("proven"), summ.get("dropped")
+    except (OSError, ValueError, AttributeError):
+        proven = sum(f.is_dir() for f in findings.iterdir()) if findings.is_dir() else 0
+        dropped = None
+    ledger_add({"id": a.id, "event": "run", "cost_usd": cost["total_cost_usd"], "seconds": secs,
+                "proven": proven, "dropped": dropped})
+    d["stage"] = "ran"
+    save(a.id, d)
+    for c in (ws / "tmp").iterdir():
+        shutil.rmtree(c) if c.is_dir() and not c.is_symlink() else c.unlink()
+    out = cli_dirs(ws)[1]
+    if contained(out) and out.exists():
+        shutil.rmtree(out)
+    if r.returncode != 0 or j is None:
+        raise ValueError(f"run failed (exit {r.returncode}, json {'ok' if j else 'unparsable'}); see out/run.json")
+
+
 def wipe(a) -> None:
     ws = workspace(a.id)
     stage = load(a.id)["stage"]
@@ -154,10 +227,9 @@ def wipe(a) -> None:
         raise ValueError(f"stage is {stage!r}; wipe only after delivered or refused")
     if not a.yes:
         raise ValueError("pass --yes to delete the workspace")
-    roots = [home().resolve(), (Path.home() / ".claude" / "projects").resolve(), Path("/tmp").resolve()]
     for p in (ws, *cli_dirs(ws)):
         r = p.resolve()
-        if any(r != root and r.is_relative_to(root) for root in roots):  # never a root itself
+        if contained(p):
             if r.exists():
                 if r == ws.resolve():  # intake.json goes last so a failed wipe can be retried
                     for c in r.iterdir():
@@ -176,6 +248,8 @@ def main(argv=None) -> int:
     p = sub.add_parser("mark")
     p.add_argument("id"); p.add_argument("stage", choices=["baseline-ok", "refused"])
     p.add_argument("--note"); p.set_defaults(fn=mark)
+    p = sub.add_parser("run")
+    p.add_argument("id"); p.add_argument("--budget", type=float, default=DEFAULT_BUDGET_USD); p.set_defaults(fn=run)
     p = sub.add_parser("status")
     p.add_argument("id", nargs="?"); p.set_defaults(fn=status)
     p = sub.add_parser("delivered")
