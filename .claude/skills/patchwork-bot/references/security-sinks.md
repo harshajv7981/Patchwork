@@ -5,9 +5,10 @@ Python *library's own source* in the offline sandbox against a local clone — n
 traffic anywhere. The point of the hunt is a failing test that *demonstrates impact*; the point
 of the fix check is that the fix holds against the **bypass variants**, not just the one input.
 
-Distilled (Python-relevant parts only) from Claude-BugHunter's `hunt-*` skills,
-<https://github.com/elementalsouls/Claude-BugHunter> (skill content CC BY 4.0, Sachin Sharma).
-Most of those skills are live-web payloads; only the source-level sinks, the false-positive
+Distilled (Python-relevant parts only) from Claude-BugHunter's `hunt-*` skills and its
+`docs/disclosed-reports/` pattern libraries,
+<https://github.com/elementalsouls/Claude-BugHunter> (content CC BY 4.0, Sachin Sharma).
+Most of that material is live-web payloads; only the source-level sinks, the false-positive
 discipline, and the fix-bypass variants are kept here.
 
 How to read each class:
@@ -121,7 +122,9 @@ How to read each class:
   (IDOR), JWT verify with `algorithms` allowing `none` or HS/RS confusion, `verify=False`.
 - **Source:** a request to the real entry point by a user who shouldn't pass.
 - **NOT proof:** "missing hardening" with no reachable path. Show the actual request path that
-  skips the check.
+  skips the check. For IDOR, a 200 or a different status on another identity's object id is
+  **not** proof — the response must contain that other user's data you could not have written
+  yourself (confirm with a second seeded identity).
 - **Proof:** a test calling the entry point as a low-priv / other user reaches the protected
   action or another user's object.
 - **Fix-bypass:** a check on the happy path only; a fix that guards one route but not a sibling
@@ -135,6 +138,64 @@ How to read each class:
 - **Proof:** a normal library call logs/returns the secret where a less-privileged reader sees it.
 - **Note:** this is usually **low/medium** severity; weigh it against the program's exclusions
   before queuing (step 6b).
+
+## XML external entities (XXE)
+
+- **Sinks:** `lxml.etree` parsing left at entity-resolving defaults (`resolve_entities=True`,
+  which is the default), `xml.sax` with external general entities turned on
+  (`setFeature(feature_external_ges, True)`), `xml.dom.pulldom`/`minidom` fed untrusted XML,
+  any parse that isn't `defusedxml`.
+- **Source:** the XML comes from input — an uploaded SVG, a DOCX/XLSX (a zip of XML parts), a
+  fetched sitemap/feed, or an XML request body on an endpoint that also accepts JSON.
+- **NOT proof:** that `lxml` is imported, or a billion-laughs/entity-expansion slowdown (that's
+  DoS — out of scope). `xml.etree.ElementTree` does **not** resolve external entities by
+  default, so ET alone is not this bug.
+- **Proof:** in the sandbox (network off), parsing XML whose internal DTD defines
+  `<!ENTITY x SYSTEM "file:///...">` returns the contents of a **planted local file** in the
+  parsed output. lxml reads local `file://` entities by default; only remote fetch needs
+  `no_network=False`, so prove it with a local read, never a network callback.
+- **Fix-bypass:** `no_network=True` alone still allows local `file://` reads; blocking the
+  literal `<!DOCTYPE` substring misses case and whitespace, and parameter entities can still
+  resolve. Correct fix: `defusedxml`, or lxml `XMLParser(resolve_entities=False, no_network=True,
+  load_dtd=False)` with DTDs forbidden.
+
+## NoSQL (operator) injection
+
+- **Sinks:** a pymongo/Mongoengine filter built straight from request data —
+  `collection.find(req_json)`, `find_one({"user": body["user"], "pw": body["pw"]})`,
+  a `$where` clause holding a JS string from input, or a filter from `?filter=`/`?sort=` params.
+- **Source:** a JSON body or query param whose value reaches the query as a nested **object**
+  instead of the expected scalar, so `{"$ne": null}`, `{"$gt": ""}` or `{"$regex": "^a"}`
+  substitutes for a string.
+- **NOT proof:** that pymongo is used, or that `find` takes a dict (it always does). The
+  attacker value must reach the query **as an operator object**.
+- **Proof:** in the sandbox against a seeded `mongomock`/throwaway DB, an operator object in
+  place of a string returns a record the matcher should have excluded (e.g. auth check passes
+  with `{"$gt": ""}`, or a lookup returns another document).
+- **Fix-bypass:** stripping a leading `$` on **top-level** keys but missing nested dicts or the
+  `key[$ne]=` URL-array notation; type-checking only the outermost value. Correct fix: coerce
+  each expected scalar to `str`/`int` (or reject non-scalars) before it enters the filter;
+  never pass a raw request dict as a query, and keep `$where`/server-side JS disabled.
+
+## Weak crypto & predictable tokens
+
+- **Sinks:** `hashlib.md5`/`sha1` (or unsalted `sha256`) to store or compare **passwords**;
+  `random`/`random.random`/`random.randint` to mint a token, session id, reset code or nonce
+  (not `secrets`); a secret, signing key or AES IV hardcoded in source; `jwt.decode(...,
+  options={"verify_signature": False})`, `algorithms` that include `"none"`, or no pinned
+  `algorithms` (RS256↔HS256 confusion — see Auth); `requests(..., verify=False)` /
+  `ssl._create_unverified_context` on a security-relevant call; a static/zero AES IV.
+- **Source:** the weak primitive guards something an attacker benefits from forging or
+  predicting (auth, a reset token, a signed cookie, an integrity check).
+- **NOT proof:** md5/sha1 used for a non-security checksum (etag, cache key, dedup hash), or a
+  hardcoded key in a `tests/`/`examples/` fixture. No security boundary, no bug.
+- **Proof:** in the sandbox, a token the code issues is reproducible from a seeded `random`
+  state; or the library's own verify path accepts a JWT forged with `alg:none` / a tampered
+  claim; or a static IV makes two encryptions of the same plaintext identical.
+- **Fix-bypass:** pinning `algorithms` but leaving `"none"` in the list; a `verify=False`
+  left in a "debug" branch that input can reach; swapping md5→sha256 **without** a salt/KDF.
+  Correct fix: `secrets` for tokens, a password KDF (bcrypt/argon2/scrypt) for passwords, one
+  pinned JWT algorithm with `verify_signature=True`, and a random per-message IV.
 
 ---
 
