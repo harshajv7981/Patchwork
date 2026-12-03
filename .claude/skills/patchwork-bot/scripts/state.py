@@ -15,7 +15,7 @@ import json
 import os
 import re
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # new issues/PRs opened per day, all repos combined; PATCHWORK_DAILY_CAP is the operator's one-off override
@@ -79,7 +79,7 @@ def check(state: dict, repo: str, new_submission: bool = True, audit: bool = Fal
     if len(open_here) >= OPEN_PER_REPO:
         return False, f"{repo} already has an open item ({open_here[0]['url']})"
     if new_submission:
-        today = date.today().isoformat()
+        today = datetime.now(timezone.utc).date().isoformat()  # created_at is UTC
         made_today = [i for i in state["items"] if i["created_at"][:10] == today]
         if len(made_today) >= DAILY_NEW_SUBMISSIONS:
             return False, f"daily cap of {DAILY_NEW_SUBMISSIONS} new submissions reached"
@@ -264,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         return _out({"repo": args.repo, **state["repos"].get(args.repo, {"status": "new"})})
 
     if args.cmd == "summary":
-        today = date.today().isoformat()
+        today = datetime.now(timezone.utc).date().isoformat()  # created_at is UTC
         return _out({
             "submitted_today": sum(i["created_at"][:10] == today for i in state["items"]),
             "daily_cap": DAILY_NEW_SUBMISSIONS,

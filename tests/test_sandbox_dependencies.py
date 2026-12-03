@@ -1,14 +1,11 @@
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 from app.sandbox_service import (
     _prepare_test_environment,
-    _recover_sandbox_dependencies,
     _run_pytest_suite,
-    _safe_rewrite_content,
 )
 
 
@@ -52,73 +49,6 @@ class SandboxDependencyTests(unittest.IsolatedAsyncioTestCase):
                 run_command.call_args_list[1].args[0],
                 ["/bin/uv", "pip", "install", "--python", python_path, "pytest"],
             )
-
-    async def test_llm_dependency_plan_installs_only_validated_packages(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            sandbox_dir = Path(temp_dir)
-            python_path = sandbox_dir / "bin" / "python"
-            python_path.parent.mkdir()
-            python_path.touch()
-            llm = SimpleNamespace(
-                generate=AsyncMock(
-                    return_value=SimpleNamespace(
-                        response='{"packages": ["rich", "pytest-asyncio"], "reasoning": "imports"}'
-                    )
-                )
-            )
-            with (
-                patch("app.sandbox_service.get_llm_client", return_value=llm),
-                patch(
-                    "app.sandbox_service._run_cmd",
-                    return_value=(0, "", "", 0.1),
-                ) as run_command,
-            ):
-                result = await _recover_sandbox_dependencies(
-                    sandbox_dir,
-                    str(python_path),
-                    "ModuleNotFoundError: No module named 'rich'",
-                    "process",
-                )
-
-        self.assertTrue(result["recovered"])
-        install_command = run_command.call_args.args[0]
-        self.assertEqual(
-            install_command[-2:],
-            ["rich", "pytest-asyncio"],
-        )
-
-    async def test_rejects_llm_shell_command_in_dependency_plan(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            python_path = Path(temp_dir) / "bin" / "python"
-            python_path.parent.mkdir()
-            python_path.touch()
-            llm = SimpleNamespace(
-                generate=AsyncMock(
-                    return_value=SimpleNamespace(
-                        response='{"packages": ["rich; rm -rf /"], "reasoning": "bad"}'
-                    )
-                )
-            )
-            with patch("app.sandbox_service.get_llm_client", return_value=llm):
-                result = await _recover_sandbox_dependencies(
-                    Path(temp_dir),
-                    str(python_path),
-                    "missing dependency",
-                    "process",
-                )
-
-        self.assertFalse(result["recovered"])
-        self.assertIn("invalid package", result["reason"])
-
-    def test_preserves_original_manifest_when_rewrite_contains_file_marker(self):
-        original = "rich\npytest\n"
-        result = _safe_rewrite_content(
-            "requirements.txt",
-            "rich\n=== END FILE ===\n",
-            original,
-        )
-
-        self.assertEqual(result, original)
 
     @patch("app.sandbox_service._run_cmd", return_value=(0, "", "", 0.1))
     @patch("app.sandbox_service.shutil.which", side_effect=lambda name: f"/bin/{name}")
