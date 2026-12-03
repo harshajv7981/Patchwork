@@ -32,6 +32,8 @@ def private_home() -> Path:
     """The audit home, created if needed and kept owner-only (it holds the ledger and denylist)."""
     h = home()
     h.mkdir(parents=True, exist_ok=True)
+    if h.stat().st_uid != os.getuid():  # never tighten or touch a directory that isn't ours
+        raise ValueError(f"{h} is not owned by you; point CLIENT_AUDITS_HOME at your own directory")
     h.chmod(0o700)
     return h
 
@@ -46,7 +48,8 @@ def denylist() -> list[list[str]]:
 
 
 def words(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9]+", text.lower())
+    text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)  # CamelCase -> separate words (AcmeCorpClient)
+    return re.findall(r"[^\W_]+", text.casefold())  # Unicode letters/digits; '_' and punctuation split words
 
 
 def numeric(name: str) -> bool:
@@ -96,6 +99,7 @@ def intake(a) -> None:
     ws = workspace(a.id)
     if ws.exists():
         raise ValueError(f"{ws} already exists; never overwritten")
+    private_home()
     if a.python not in SUPPORTED_PYTHONS:
         raise ValueError(f"python {a.python} not in {SUPPORTED_PYTHONS}")
     if not denylist():
@@ -109,7 +113,6 @@ def intake(a) -> None:
     src = Path(a.source)
     if src.suffix not in (".bundle", ".zip"):
         raise ValueError("source must be a .bundle or .zip")
-    private_home()
     ws.mkdir(mode=0o700)
     try:
         ws.chmod(0o700)  # mkdir mode is masked by umask
@@ -153,8 +156,9 @@ def intake(a) -> None:
 
 def mark(a) -> None:
     d = load(a.id)
-    if d["stage"] not in ("intake", "baseline-ok", "refused"):
-        raise ValueError(f"stage is {d['stage']!r}; mark only before the first run")
+    allowed = ("intake", "baseline-ok", "refused") + (("ran",) if a.stage == "refused" else ())
+    if d["stage"] not in allowed:  # a client may still decline after a run; nothing moves back past a run
+        raise ValueError(f"stage is {d['stage']!r}; can't mark it {a.stage}")
     d["stage"] = a.stage
     if a.note:
         d["note"] = a.note
@@ -222,6 +226,9 @@ def run_argv(ws: Path, prompt: str, budget_usd: float) -> list[str]:
 def run_env(ws: Path, base: dict) -> dict:
     env = {k: v for k, v in base.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN")}
     tmp = ws / "tmp"
+    for c in (tmp / "gh", tmp / "gitconfig"):  # never write through a planted link
+        if c.is_symlink():
+            c.unlink()
     (tmp / "gh").mkdir(parents=True, exist_ok=True)
     (tmp / "gitconfig").write_text("")
     return {**env, "TMPDIR": str(tmp), "GH_CONFIG_DIR": str(tmp / "gh"),
@@ -272,6 +279,9 @@ def run(a) -> None:
                 "proven": proven, "dropped": dropped})
     d["stage"] = "ran"
     save(a.id, d)
+    if (ws / "tmp").is_symlink():  # the run can write in {WS}: never empty what a swapped-in link points at
+        (ws / "tmp").unlink()
+        (ws / "tmp").mkdir()
     for c in (ws / "tmp").iterdir():
         shutil.rmtree(c) if c.is_dir() and not c.is_symlink() else c.unlink()
     out = cli_dirs(ws)[1]
@@ -290,6 +300,8 @@ def wipe(a) -> None:
         raise ValueError("pass --yes to delete the workspace")
     for p in (ws, *cli_dirs(ws)):
         if p.is_symlink():  # something planted a link here: remove the link, never what it points at
+            print(f"audit: {p} was a link to {os.readlink(p)}; removed the link only, its target was not deleted",
+                  file=sys.stderr)
             p.unlink()
             continue
         r = p.resolve()
@@ -311,22 +323,34 @@ def guard(a) -> None:
         return  # no clients yet: nothing to guard
     lines: list[tuple[str, str]] = []  # (where, text)
     if a.staged:
-        path = "?"
-        diff = subprocess.run(["git", "-C", a.repo, "diff", "--cached", "--no-color", "--no-ext-diff", "-U0"],
+        path, prev = "?", ""
+        # --text/--no-textconv: binary and -diff files show their bytes; --no-renames: a rename shows its new path
+        diff = subprocess.run(["git", "-C", a.repo, "diff", "--cached", "--no-color", "--no-ext-diff", "--no-renames",
+                               "--text", "--no-textconv", "-U0"],
                               check=True, capture_output=True, text=True, errors="replace").stdout
         for l in diff.splitlines():
-            if l.startswith("+++ "):
+            if l.startswith("+++ ") and prev.startswith("--- "):  # a header, not a content line "++ ..."
                 path = l[6:] if l.startswith("+++ b/") else l[4:]
-            elif l.startswith("+"):
+                lines.append((path, path))  # file names go public too
+            elif l.startswith("+") and not l.startswith("+++ "):
                 lines.append((path, l[1:]))
+            elif l.startswith("+++ "):
+                lines.append((path, l[1:]))
+            prev = l
     if a.message:
-        lines += [("commit message", l) for l in Path(a.message).read_text(errors="replace").splitlines()
-                  if not l.startswith("#")]  # git strips comment lines from the message
+        for l in Path(a.message).read_text(errors="replace").splitlines():
+            if re.fullmatch(r"\S -{24} >8 -{24}", l):  # `commit -v`: the diff below the scissors isn't committed
+                break
+            lines.append(("commit message", l))  # '#' lines too: `commit -m "#12 ..."` keeps them
+    if a.stdin:
+        lines += [("pushed ref", l) for l in sys.stdin.read().splitlines()]  # pre-push: branch/tag names
+    # ponytail: per-line scan; a name wrapped across two lines is missed. Upgrade: also scan joined line pairs.
     hits = []
     for where, text in lines:
         toks = words(text)
         for t in terms:
-            if any(toks[i:i + len(t)] == t for i in range(len(toks) - len(t) + 1)):
+            if (any(toks[i:i + len(t)] == t for i in range(len(toks) - len(t) + 1))
+                    or (len(t) > 1 and "".join(t) in toks)):  # AcmeCorp, acmecorp.com
                 hits.append(f"{where}: {' '.join(t)}")
     if hits:
         raise ValueError("a denylisted client name would be committed to this public repo:\n  "
@@ -352,7 +376,7 @@ def main(argv=None) -> int:
     p.add_argument("id"); p.add_argument("--yes", action="store_true"); p.set_defaults(fn=wipe)
     p = sub.add_parser("guard")
     p.add_argument("--repo", default="."); p.add_argument("--staged", action="store_true")
-    p.add_argument("--message"); p.set_defaults(fn=guard)
+    p.add_argument("--message"); p.add_argument("--stdin", action="store_true"); p.set_defaults(fn=guard)
     a = ap.parse_args(argv)
     try:
         a.fn(a)

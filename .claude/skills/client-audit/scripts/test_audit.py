@@ -242,9 +242,57 @@ assert audit.main(["guard", "--repo", str(g), "--staged"]) == 1
 msg = fx / "COMMIT_EDITMSG"
 msg.write_text("Fix for acme-corp\n")
 assert audit.main(["guard", "--message", str(msg)]) == 1
-msg.write_text("Fix for c-007\n# acme corp in a comment line is stripped by git\n")
+msg.write_text("Fix for c-007\n")
 assert audit.main(["guard", "--message", str(msg)]) == 0
+msg.write_text("Fix for c-007\n# acme corp in a comment line\n")  # '#' lines survive `commit -m`, and the
+assert audit.main(["guard", "--message", str(msg)]) == 1         # editor's comment block names public branches/paths
+msg.write_text("#12 Acme Corp fix\n")  # `git commit -m` keeps '#' lines
+assert audit.main(["guard", "--message", str(msg)]) == 1
+msg.write_text("Remove leaked name\n# ------------------------ >8 ------------------------\n-Acme Corp leaked\n")
+assert audit.main(["guard", "--message", str(msg)]) == 0  # `commit -v` diff below the scissors is not committed
+subprocess.run(gg + ["reset", "-q"], check=True); (g / "notes.md").unlink()
+for name, body in (("email.md", "mail jane@acmecorp.com\n"), ("camel.py", "class AcmeCorpClient: pass\n"),
+                   ("acme-corp-notes.md", "clean\n"), ("plus.md", "++ Acme Corp\n"),
+                   ("blob.bin", "\x00\x01Acme Corp\x00\n")):
+    (g / name).write_text(body)
+    subprocess.run(gg + ["add", name], check=True)
+    assert audit.main(["guard", "--repo", str(g), "--staged"]) == 1, name
+    subprocess.run(gg + ["reset", "-q"], check=True); (g / name).unlink()
+subprocess.run(gg + ["add", "ok.py"], check=True)
+subprocess.run(gg + ["commit", "-qm", "base"], check=True)  # ok.py only
+subprocess.run(gg + ["mv", "ok.py", "acme_corp.py"], check=True)  # a pure rename shows no content lines
+assert audit.main(["guard", "--repo", str(g), "--staged"]) == 1
+subprocess.run(gg + ["mv", "acme_corp.py", "ok.py"], check=True)
+with mock.patch("sys.stdin", io.StringIO("refs/heads/acme-corp-fix 1 refs/heads/acme-corp-fix 0\n")):
+    assert audit.main(["guard", "--stdin"]) == 1  # pre-push: branch names go public too
+with mock.patch("sys.stdin", io.StringIO("refs/heads/c-007-fix 1 refs/heads/c-007-fix 0\n")):
+    assert audit.main(["guard", "--stdin"]) == 0
+deny.write_text("Acme Corp\n東京商事\n")  # non-ASCII names are real tokens, not dropped
+(g / "jp.md").write_text("取引先: 東京商事\n"); subprocess.run(gg + ["add", "jp.md"], check=True)
+assert audit.main(["guard", "--repo", str(g), "--staged"]) == 1
+subprocess.run(gg + ["reset", "-q"], check=True); (g / "jp.md").unlink()
+deny.write_text("Acme Corp\n")
 deny.rename(deny.with_suffix(".bak"))
 assert audit.main(["guard", "--repo", str(g), "--staged"]) == 0  # no clients yet: nothing to guard
 deny.with_suffix(".bak").rename(deny)
+# a client who declines after a run can still be refused (then wiped)
+assert audit.main(["intake", "c-094", bundle, "--python", "3.14", "--answers", answers]) == 0
+ran("c-094")
+assert audit.main(["mark", "c-094", "baseline-ok"]) == 1  # never back past a run
+assert audit.main(["mark", "c-094", "refused"]) == 0 and audit.load("c-094")["stage"] == "refused"
+# the agent may swap ws/tmp for a symlink mid-run: cleanup must not follow it
+assert audit.main(["intake", "c-095", bundle, "--python", "3.14", "--answers", answers]) == 0
+assert audit.main(["mark", "c-095", "baseline-ok"]) == 0
+w95 = audit.workspace("c-095"); swap = fx / "swap"; swap.mkdir(); (swap / "keep.txt").write_text("k")
+def swap_tmp(*a, **k):
+    shutil_rm(w95 / "tmp"); (w95 / "tmp").symlink_to(swap, target_is_directory=True)
+    return subprocess.CompletedProcess([], 0, "{}", "")
+with mock.patch.object(audit.subprocess, "run", side_effect=swap_tmp):
+    audit.main(["run", "c-095"])
+assert (swap / "keep.txt").is_file() and not (w95 / "tmp").is_symlink()
+# a home owned by someone else is refused, never chmod-ed
+err = io.StringIO()
+with mock.patch.dict(os.environ, {"CLIENT_AUDITS_HOME": "/usr/share"}), contextlib.redirect_stderr(err):
+    assert audit.main(["intake", "c-096", bundle, "--python", "3.14", "--answers", answers]) == 1
+assert "not owned by you" in err.getvalue(), err.getvalue()
 print("ok")

@@ -13,10 +13,18 @@ Workspaces live in `~/.client-audits/<id>/`, never in this repo.
 
 Patchwork is public, so a real client name must never be committed to it.
 
-1. **Turn on the hooks:** `git -C $PW config core.hooksPath .githooks`. It's local config, never pushed. This applies the `pre-commit` and `commit-msg` hooks in `.githooks/` to every worktree.
+1. **Turn on the hooks:** `git -C $PW config core.hooksPath .githooks`. It's local config, never pushed. This applies the `pre-commit`, `commit-msg` and `pre-push` hooks in `.githooks/` to every worktree whose branch contains `.githooks/`.
 2. **Add each client's real name(s)** to `~/.client-audits/denylist.txt`, one per line (company, product, people), before their intake. The file is private, and `intake` refuses until it has at least one name.
 
-The hooks then refuse any commit whose added lines or message contain a listed name, matched as whole words regardless of case or punctuation. Use the client id (`c-007`) instead. To check by hand, run `AUDIT guard --staged` or `AUDIT guard --message <file>`.
+The hooks then refuse a commit or push whose added lines, file paths, message or pushed branch and tag names contain a listed name. Matching ignores case and punctuation, and also catches the name written as one word (`AcmeCorp`, `acmecorp.com`) or inside a CamelCase identifier. Use the client id (`c-007`) instead. To check by hand, run `AUDIT guard --staged` or `AUDIT guard --message <file>`.
+
+The guard does **not** see:
+- PR titles and bodies;
+- commits made with hooks off, such as `--no-verify`, or a rebase or cherry-pick;
+- a branch that predates `.githooks/`, until it merges `main`;
+- a name wrapped across two lines.
+
+Check those by hand.
 
 | Command | What it does |
 |---|---|
@@ -48,8 +56,8 @@ audited, then `wipe` (with their confirmation). Otherwise `AUDIT mark <id> basel
 
 ## Hard rules
 
-- Client ids only (`c-NNN` pseudonyms). Never a real client name, in any file or command.
+- Client ids only (`c-NNN` pseudonyms). A real client name goes only in the private `~/.client-audits/denylist.txt`, never in the Patchwork repo or any command.
 - Nothing client-specific in the Patchwork repo: no code, paths, findings or names.
 - `out/security.md` is delivered privately, never posted or committed anywhere.
-- `wipe` only after delivery or refusal, with the operator's confirmation.
+- `wipe` only after delivery or refusal, with the operator's confirmation. A client who declines after a run is marked `AUDIT mark <id> refused` (not delivered at $0), then wiped.
 - Never run `gh` or `git push` against client code; the run itself has no GitHub access.
