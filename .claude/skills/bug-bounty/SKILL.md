@@ -85,17 +85,17 @@ name is on every one. On `promote`, before anything is submitted:
 
 This is a practice lab: the code is the operator's own, so everything runs locally. Pick
 **one** of these properties, trace it through the code end to end, and either show it holds
-or write a failing test under `backend/tests/` that proves it doesn't:
+or write a failing test under `tests/` that proves it doesn't:
 
-1. Authorization boundaries on FastAPI routes: `backend/app/agent_routes.py`,
-   `backend/app/sandbox_routes.py`. Can a request reach another user's run or a privileged
-   action?
-2. Approval gates: can an approval-gated tool in `backend/app/agent_tools.py` run before
-   approval is recorded?
-3. Sandbox isolation and secret scrubbing: `backend/app/sandbox_service.py`. Does
-   repository-controlled input reach a subprocess or the host? Do secrets leak into logs or
-   output?
-4. GitHub token handling: `backend/app/github_service.py`.
+1. Sandbox isolation and secret scrubbing: `backend/app/sandbox_service.py` and
+   `.claude/skills/patchwork-bot/scripts/sandbox.py`. Does repository-controlled input reach a
+   subprocess or the host? Do secrets leak into logs or output?
+2. Posting limits: `.claude/skills/patchwork-bot/scripts/state.py`. Can crafted repo names,
+   titles or a hand-edited `state.json` get past the daily cap, one-open-item or do-not-contact?
+3. Client name guard: `.claude/skills/client-audit/scripts/audit.py guard`. Can a listed client
+   name reach a commit or push?
+4. Untrusted GitHub data: `.claude/skills/patchwork-bot/scripts/discover.py`. Can README or
+   GraphQL content change what the bot does beyond ranking?
 
 Write it up in `report.md` format in `$BUG_BOUNTY_HOME/self-audit/<date>-<topic>.md`. This
 is practice in writing reports, not a submission. Fixes go through the normal branch → PR

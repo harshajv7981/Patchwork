@@ -51,8 +51,6 @@ Patchwork should assist with local research preparation, not mass-submit securit
 
 Useful capabilities include:
 
-- Auditing authorization boundaries in FastAPI routes.
-- Tracing approval-gated actions and possible bypasses.
 - Checking secret scrubbing and sandbox isolation.
 - Reviewing repository-controlled input flowing into tools or subprocesses.
 - Generating small local regression tests.
@@ -60,11 +58,10 @@ Useful capabilities include:
 
 Promising areas in this codebase include:
 
-- `backend/app/agent_routes.py`
-- `backend/app/sandbox_routes.py`
 - `backend/app/sandbox_service.py`
-- `backend/app/agent_tools.py`
-- `backend/app/github_service.py`
+- `.claude/skills/patchwork-bot/scripts/sandbox.py`
+- `.claude/skills/patchwork-bot/scripts/state.py`
+- `.claude/skills/client-audit/scripts/audit.py`
 
 All external testing and report submission must remain human-approved. Keep Docker isolation, credential scrubbing, approval gates, rate limits, and low submission volume enabled.
 
