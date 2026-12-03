@@ -1,0 +1,130 @@
+# patchwork-bot on GitHub Actions: the daily run, without the Mac having to be awake.
+#
+# Run it from a PRIVATE repo (e.g. <you>/patchwork-bot-runner), never from Patchwork itself.
+# The job's logs and the state it commits hold unreported vulnerability details (the
+# bug-bounty queue), and anyone can read a public repo's Actions logs.
+#
+# One-time setup:
+#   1. Create the private repo and put this file at .github/workflows/patchwork-bot.yml.
+#   2. Seed the state from the Mac, then commit and push it. The job refuses to run without it:
+#        rsync -a --exclude logs --exclude env --exclude work ~/.patchwork-bot/ state/patchwork-bot/
+#        rsync -a ~/.bug-bounty/ state/bug-bounty/
+#   3. Repo secrets (Settings > Secrets and variables > Actions):
+#        CLAUDE_CODE_OAUTH_TOKEN  output of `claude setup-token`
+#        PATCHWORK_GH_TOKEN       classic token for the operator account, scopes `public_repo` and
+#                                 `workflow` (pushing a fix branch to a fork is refused without
+#                                 `workflow` when upstream changed its CI files). It never touches
+#                                 this private repo: state is pushed with the job's own GITHUB_TOKEN.
+#   4. Keep the Mac's launchd job disabled. Two schedulers mean double posts and split state.
+#
+# The repo owner must be the operator: the job checks the token's login against it.
+# Manual run: Actions > patchwork-bot > Run workflow.
+
+name: patchwork-bot
+
+on:
+  schedule:
+    - cron: "30 4 * * *"  # 10:00 IST, like the launchd job
+  workflow_dispatch:
+    inputs:
+      command:
+        type: choice
+        options: [run, watch, status, "run --dry-run"]
+        default: run
+
+concurrency:
+  group: patchwork-bot
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      CMD: ${{ inputs.command || 'run' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: runner
+
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/Patchwork
+          path: patchwork
+          persist-credentials: false
+
+      - name: Restore state
+        id: restore
+        run: |
+          # A fresh state.json would forget the daily cap, open items and do-not-contact repos.
+          test -f runner/state/patchwork-bot/state.json || {
+            echo "::error::runner/state/patchwork-bot/state.json is missing. Seed it from the Mac first (see the file header)."
+            exit 1
+          }
+          mkdir -p runner/state/bug-bounty
+          cp -a runner/state/patchwork-bot "$HOME/.patchwork-bot"
+          cp -a runner/state/bug-bounty "$HOME/.bug-bounty"
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Patchwork venv
+        working-directory: patchwork
+        run: python -m venv .venv && .venv/bin/pip install -q -r requirements.txt
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: crazy-max/ghaction-github-runtime@v3  # lets `docker buildx` use the Actions cache
+
+      - name: Sandbox images
+        working-directory: patchwork
+        run: |
+          for v in 3.12 3.13 3.14 3.15; do
+            docker buildx build --load -f Dockerfile.sandbox --build-arg PYTHON_VERSION=$v \
+              -t patchwork-sandbox:py$v \
+              --cache-from type=gha,scope=py$v --cache-to type=gha,scope=py$v,mode=max .
+          done
+          docker image ls patchwork-sandbox
+
+      - name: Install Claude Code
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Check the GitHub account
+        env:
+          GH_TOKEN: ${{ secrets.PATCHWORK_GH_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          login=$(gh api user --jq .login)
+          test "$login" = "$OWNER" || { echo "::error::token is for '$login', expected '$OWNER'"; exit 1; }
+          # The bot's pushes from its temp clones go through gh, like on the Mac.
+          git config --global --add credential.https://github.com.helper '!gh auth git-credential'
+
+      - name: Run /patchwork-bot
+        working-directory: patchwork
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GH_TOKEN: ${{ secrets.PATCHWORK_GH_TOKEN }}
+          PATCHWORK_OPERATOR: ${{ github.repository_owner }}
+        run: |
+          claude -p "/patchwork-bot $CMD" \
+            --allowedTools "Bash" "Read" "Write" "Edit" "Glob" "Grep" "Agent" \
+            --add-dir "$HOME/.patchwork-bot" --add-dir "$HOME/.bug-bounty" --add-dir /tmp
+
+      - name: Save state
+        # Even if the run failed: anything it posted is recorded only here.
+        if: always() && steps.restore.outcome == 'success'
+        working-directory: runner
+        run: |
+          rsync -a --delete --exclude logs --exclude env --exclude work "$HOME/.patchwork-bot/" state/patchwork-bot/
+          rsync -a --delete "$HOME/.bug-bounty/" state/bug-bounty/
+          git add state
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898299+github-actions[bot]@users.noreply.github.com" \
+              commit -qm "state: $CMD $(date -u +%F)"
+          git pull -q --rebase && git push -q
