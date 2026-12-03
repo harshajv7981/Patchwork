@@ -228,6 +228,25 @@ class SourceBuildTests(unittest.TestCase):
             self.assertFalse(seen["wheels_is_symlink"])
             self.assertTrue(seen["wheel"])
 
+    def test_repo_dangling_symlink_or_dir_of_links_at_wheels_is_replaced(self):
+        with tempfile.TemporaryDirectory() as outside:
+            def dangling(sb):
+                (sb / ".patchwork-wheels").symlink_to(Path(outside) / "missing", target_is_directory=True)
+
+            def dir_of_links(sb):
+                (sb / ".patchwork-wheels").mkdir()
+                (sb / ".patchwork-wheels" / "x-1.0-py3-none-any.whl").symlink_to(Path(outside) / "victim.whl")
+
+            (Path(outside) / "victim.whl").write_text("VICTIM")
+            for setup in (dangling, dir_of_links):
+                _, setup_error, calls, seen = self._run(setup=setup)
+                self.assertIsNone(setup_error, setup.__name__)
+                self.assertEqual(len(calls), 2, setup.__name__)
+                self.assertTrue(seen["wheel"] and not seen["wheels_is_symlink"], setup.__name__)
+                self.assertNotIn("VICTIM", seen["wheel_text"], setup.__name__)
+            self.assertEqual((Path(outside) / "victim.whl").read_text(), "VICTIM")
+            self.assertFalse((Path(outside) / "missing").exists())
+
     def test_repo_file_named_wheels_dir_is_replaced_not_a_crash(self):
         sandbox, setup_error, calls, seen = self._run(
             setup=lambda sb: (sb / ".patchwork-wheels").write_text("junk"))

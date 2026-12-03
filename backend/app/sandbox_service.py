@@ -555,14 +555,14 @@ def _prepare_docker_test_environment(
     elif venv_dir.exists():
         shutil.rmtree(venv_dir)
 
-    script = (
-        f"python -I -m venv /workspace/{DOCKER_VENV_DIR} && exec \"$0\" -I -m pip install "
-        "--disable-pip-version-check --only-binary=:all: \"$@\""
-    )
     if SANDBOX_ALLOW_SOURCE_BUILDS:
         manager = "pip (docker, source builds in a separate container)"
         code, out, err = _install_with_source_builds(sandbox_dir, list(dict.fromkeys(specs)))
     else:
+        script = (
+            f"python -I -m venv /workspace/{DOCKER_VENV_DIR} && exec \"$0\" -I -m pip install "
+            "--disable-pip-version-check --only-binary=:all: \"$@\""
+        )
         code, out, err, _ = _run_cmd(
             ["sh", "-c", script, DOCKER_VENV_PYTHON, *dict.fromkeys(specs)],
             cwd=sandbox_dir,

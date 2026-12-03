@@ -1,0 +1,5 @@
+#!/bin/sh
+# Refuse commits that add a real client name from ~/.client-audits/denylist.txt (see client-audit SKILL.md).
+top=$(git rev-parse --show-toplevel) || exit 1
+py="$top/.venv/bin/python"; [ -x "$py" ] || py=python3
+exec "$py" "$top/.claude/skills/client-audit/scripts/audit.py" guard --repo "$top" --staged

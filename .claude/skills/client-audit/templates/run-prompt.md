@@ -63,7 +63,7 @@ baseline commit alone, never chained on another finding.
 - Never run, import or install anything from `{WS}/repo` on the host; all execution of client code goes through sandbox.py.
 - Copy the Untrusted input and Hard rules sections word for word into every subagent prompt you write.
 - No `gh`, no `git push`, no web access. (The sandbox's own dependency install may use the network.)
-- Never touch `~/.patchwork-bot` or `~/.bug-bounty`; never run `state.py` or `log.py`.
+- Never touch `~/.patchwork-bot`, `~/.bug-bounty`, `state.py` or `log.py`: don't read, run or change them.
 - Commit with the identity already configured in `{WS}/repo`.
 
 ## Deliverables (all inside `{WS}/out/`)
