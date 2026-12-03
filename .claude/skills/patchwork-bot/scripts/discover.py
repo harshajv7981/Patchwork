@@ -27,8 +27,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import state as bot_state  # noqa: E402
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "backend"))
-from app.contribution_service import is_english_text  # noqa: E402
+from langdetect import DetectorFactory, LangDetectException, detect  # noqa: E402
+
+DetectorFactory.seed = 0  # langdetect is random by default; same text, same answer
 
 TRENDING_URL = "https://github.com/trending/python?since=daily"
 OUTSIDERS = {"CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE"}
@@ -93,7 +94,10 @@ def is_english_repo(description: str, readme: str) -> bool:
     if len(letters) < MIN_DETECT_LETTERS:
         # Too short for language detection: accept Latin-script text.
         return all(ord(c) < 0x250 for c in letters)
-    return is_english_text(text)
+    try:
+        return detect(text) == "en"
+    except LangDetectException:
+        return False
 
 
 def trending() -> list[str]:

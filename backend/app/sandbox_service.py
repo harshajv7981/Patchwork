@@ -1,14 +1,11 @@
 """
-Sandbox Service: Isolated environment execution for pytest, linters (flake8/ruff),
-type checkers (mypy) and security scanners (bandit, semgrep, gitleaks, pip-audit)
-with automatic error diagnostics and AI self-healing.
+Sandbox checks used by the patchwork-bot skill's sandbox.py: syntax, linters (flake8),
+type checks (mypy) and pytest, run in an isolated Docker container.
 """
 
 from __future__ import annotations
 
 import ast
-import asyncio
-import json
 import logging
 import os
 import re
@@ -16,20 +13,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import textwrap
 import time
 import tomllib
-import uuid
 from pathlib import Path
 from typing import Any
-
-from dotenv import load_dotenv
-from pydantic import BaseModel, Field
-from app.agent_helpers import _clone_or_update, repo_lock
-from app.llm_client import get_llm_client
-from app.model_router import model_for
-
-load_dotenv()
 
 logger = logging.getLogger(__name__)
 
@@ -67,13 +54,8 @@ MAX_SANDBOX_OUTPUT_BYTES = 1_000_000
 SANDBOX_DEPENDENCY_TIMEOUT_SECONDS = 180
 # Opt-in (client audits): build sdist-only packages in a separate code-free container.
 SANDBOX_ALLOW_SOURCE_BUILDS = False
-MAX_HEAL_ATTEMPTS: int | None = None  # None -> OPENROUTER_HEAL_MAX_ATTEMPTS (default 3)
-TERMINAL_COMMANDS = {"python", "python3", "pytest", "node", "npm", "npx", "go", "cargo", "make"}
 
 
-class DependencyInstallPlan(BaseModel):
-    packages: list[str] = Field(default_factory=list, max_length=32)
-    reasoning: str = ""
 
 
 PACKAGE_SPEC_RE = re.compile(
@@ -96,34 +78,10 @@ def _make_sandbox_env(cwd: Path, env_extra: dict[str, str] | None = None) -> dic
     return env
 
 
-def _safe_sandbox_path(root: Path, rel_path: str) -> Path:
-    candidate = Path(rel_path.strip())
-    if candidate.is_absolute():
-        raise ValueError(f"Absolute rewrite paths are not allowed: {rel_path}")
-
-    root_resolved = root.resolve()
-    path_resolved = (root_resolved / candidate).resolve()
-    try:
-        path_resolved.relative_to(root_resolved)
-    except ValueError as exc:
-        raise ValueError(f"Rewrite path escapes repository: {rel_path}") from exc
-    return path_resolved
 
 
-def _is_dependency_manifest(path: str) -> bool:
-    name = Path(path).name.lower()
-    return name.startswith("requirements") and name.endswith(".txt") or name in {
-        "pyproject.toml", "setup.cfg", "tox.ini", "pytest.ini"
-    }
 
 
-def _safe_rewrite_content(path: str, content: str, original: str | None = None) -> str:
-    if "=== FILE:" in content or "=== END FILE ===" in content:
-        if _is_dependency_manifest(path) and original is not None:
-            logger.warning("Ignoring malformed dependency manifest rewrite path=%s", path)
-            return original
-        raise ValueError(f"Malformed file markers in rewrite: {path}")
-    return content
 
 
 def _run_cmd(
@@ -356,102 +314,16 @@ def _check_types(sandbox_dir: Path, target_files: list[str], runtime: str) -> di
     }
 
 
-SEMGREP_RULES = "/opt/semgrep/python.yml"  # baked into Dockerfile.sandbox; the run is offline
-SCAN_SEVERITY = {"HIGH": "high", "ERROR": "high", "MEDIUM": "medium", "WARNING": "medium", "LOW": "low", "INFO": "low"}
 
 
-def _parse_bandit(out: str) -> list[dict[str, Any]]:
-    return [
-        {"tool": "bandit", "file": r["filename"], "line": r["line_number"], "rule": r["test_id"],
-         "severity": SCAN_SEVERITY.get(r["issue_severity"], "low"), "message": r["issue_text"]}
-        for r in json.loads(out)["results"]
-    ]
 
 
-def _parse_semgrep(out: str) -> list[dict[str, Any]]:
-    return [
-        {"tool": "semgrep", "file": r["path"], "line": r["start"]["line"], "rule": r["check_id"].removeprefix("opt.semgrep."),
-         "severity": SCAN_SEVERITY.get(r["extra"]["severity"], "low"), "message": r["extra"]["message"]}
-        for r in json.loads(out)["results"]
-    ]
 
 
-def _parse_gitleaks(out: str) -> list[dict[str, Any]]:
-    # Never copy the Secret/Match fields: the report must not re-leak what it found.
-    return [
-        {"tool": "gitleaks", "file": r["File"], "line": r["StartLine"], "rule": r["RuleID"],
-         "severity": "high", "message": r["Description"]}
-        for r in json.loads(out or "[]")
-    ]
 
 
-def _parse_pip_audit(out: str) -> list[dict[str, Any]]:
-    # pip-audit reports no severity; "unknown" keeps it report-only (it audits pre-existing deps).
-    # It can list a vuln twice, and the venv's own pip is not a project dependency.
-    findings = {
-        (d["name"], v["id"]): {
-            "tool": "pip-audit", "file": f"{d['name']}=={d['version']}", "line": "-", "rule": v["id"],
-            "severity": "unknown", "message": f"fixed in: {', '.join(v.get('fix_versions') or []) or 'no fix yet'}"}
-        for d in json.loads(out)["dependencies"] if d["name"] != "pip"
-        for v in d.get("vulns", [])
-    }
-    return list(findings.values())
 
 
-def _check_security(sandbox_dir: Path, target_files: list[str], runtime: str) -> dict[str, Any]:
-    """Run bandit, semgrep and gitleaks on modified files, and pip-audit on the installed deps.
-
-    High findings in modified files block; pip-audit findings are reported only.
-    """
-    files = [f for f in target_files if (sandbox_dir / f).is_file()]
-    py_files = [f for f in files if f.endswith(".py")]
-    findings: list[dict[str, Any]] = []
-    errors: list[str] = []
-    tools: list[str] = []
-
-    def scan(tool, cmd, parse, ok_codes=(0,), timeout=60, network=False):
-        tools.append(tool)
-        code, out, err, _ = _run_cmd(cmd, cwd=sandbox_dir, timeout=timeout, runtime=runtime, network=network)
-        try:
-            if code not in ok_codes:
-                raise ValueError
-            findings.extend(parse(out))
-        except (ValueError, KeyError, TypeError):
-            errors.append(f"{tool}: {(err or out).strip()[-300:] or f'exit code {code}'}")
-
-    if py_files:
-        scan("bandit", ["bandit", "-q", "-f", "json", *py_files], _parse_bandit, ok_codes=(0, 1))
-        scan("semgrep", ["semgrep", "scan", "--config", SEMGREP_RULES, "--json", "--quiet", "--metrics=off",
-                         "--disable-version-check", *py_files], _parse_semgrep, timeout=120)
-    for f in files:
-        scan("gitleaks", ["gitleaks", "dir", f, "--no-banner", "--redact", "--exit-code", "0",
-                          "--report-format", "json", "--report-path", "-"], _parse_gitleaks)
-    # pip-audit needs the vulnerability DB, so it gets the network run; it only reads package
-    # metadata from the venv (never imports it), so no repo code runs while online.
-    for site in sandbox_dir.glob(f"{DOCKER_VENV_DIR}/lib/python*/site-packages"):
-        path = f"/workspace/{site.relative_to(sandbox_dir)}" if runtime == "docker" else str(site)
-        scan("pip-audit", ["pip-audit", "--path", path, "-f", "json", "--progress-spinner", "off"],
-             _parse_pip_audit, ok_codes=(0, 1), timeout=120, network=True)
-
-    blocking = [f for f in findings if f["severity"] == "high"]
-    tools = list(dict.fromkeys(tools))
-    if not tools:
-        summary = "No files to scan"
-    elif blocking:
-        summary = f"{len(blocking)} high-severity security finding(s)"
-    else:
-        summary = f"{len(findings)} non-blocking security finding(s)" if findings else "No security findings"
-    if errors:
-        summary += f" ({len(errors)} scanner error(s))"
-    return {
-        "passed": not blocking,
-        "tools": tools,
-        "findings_count": len(findings),
-        "blocking_count": len(blocking),
-        "findings": (blocking + [f for f in findings if f["severity"] != "high"])[:30],
-        "errors": errors,
-        "summary": summary,
-    }
 
 
 def _install_with_source_builds(sandbox_dir: Path, specs: list[str]) -> tuple[int, str, str]:
@@ -918,102 +790,10 @@ def _prepare_test_environment(
     return str(python_path), manager, None
 
 
-def _sandbox_dependency_context(sandbox_dir: Path) -> str:
-    manifest_paths = [
-        path for path in sandbox_dir.glob("**/pyproject.toml")
-        if len(path.relative_to(sandbox_dir).parts) <= 3
-    ]
-    manifest_paths.extend(
-        path for path in sandbox_dir.glob("**/requirements*.txt")
-        if len(path.relative_to(sandbox_dir).parts) <= 3
-    )
-    blocks = []
-    remaining_chars = 6000
-    for path in manifest_paths[:12]:
-        if remaining_chars <= 0:
-            break
-        if _inside(path, sandbox_dir) is None:
-            continue
-        content = path.read_text(encoding="utf-8", errors="replace")[:1500]
-        block = f"=== {path.relative_to(sandbox_dir)} ===\n{content}"
-        blocks.append(block[:remaining_chars])
-        remaining_chars -= len(block)
-    return "\n\n".join(blocks) or "(No dependency manifest found)"
 
 
-async def _plan_sandbox_dependencies(
-    sandbox_dir: Path,
-    setup_error: str,
-) -> DependencyInstallPlan:
-    prompt = textwrap.dedent(f"""
-        Determine the missing Python packages needed to make this repository's pytest suite import and collect.
-
-        Dependency manifests:
-        {_sandbox_dependency_context(sandbox_dir)}
-
-        Setup or collection error:
-        {setup_error[-6000:]}
-
-        Return ONLY JSON in this exact shape:
-        {{"packages": ["package-name"], "reasoning": "brief explanation"}}
-
-        Include only packages that are absent or required by the manifests and traceback.
-        Do not return shell commands, URLs, paths, flags, or code.
-    """).strip()
-    client = get_llm_client()
-    response = await client.generate(
-        model=model_for("coding"),
-        prompt=prompt,
-        think=False,
-        options={"temperature": 0.0, "num_predict": 512},
-        system="You identify Python dependencies. Return only the requested JSON object.",
-    )
-    from app.agent_service import _extract_json_block
-
-    raw_plan = _extract_json_block(response.response)
-    plan = DependencyInstallPlan.model_validate(raw_plan)
-    plan.packages = list(dict.fromkeys(plan.packages))
-    invalid = [package for package in plan.packages if not PACKAGE_SPEC_RE.fullmatch(package)]
-    if invalid:
-        raise ValueError(f"LLM returned invalid package specifications: {invalid}")
-    return plan
 
 
-async def _recover_sandbox_dependencies(
-    sandbox_dir: Path,
-    python_path: str,
-    setup_error: str,
-    runtime: str,
-) -> dict[str, Any]:
-    if runtime == "docker" or not Path(python_path).exists():
-        return {"recovered": False, "reason": "No writable process sandbox interpreter available."}
-    try:
-        plan = await _plan_sandbox_dependencies(sandbox_dir, setup_error)
-    except Exception as error:
-        logger.exception("LLM dependency planning failed sandbox=%s", sandbox_dir)
-        return {"recovered": False, "reason": f"Dependency planning failed: {error}"}
-    if not plan.packages:
-        return {"recovered": False, "reason": "LLM returned no dependency packages."}
-    code, out, err, duration = await asyncio.to_thread(
-        _run_cmd,
-        [python_path, "-m", "pip", "install", "--disable-pip-version-check", *plan.packages],
-        sandbox_dir,
-        SANDBOX_DEPENDENCY_TIMEOUT_SECONDS,
-        runtime=runtime,
-    )
-    if code != 0:
-        return {
-            "recovered": False,
-            "packages": plan.packages,
-            "reason": (err or out)[-3000:],
-            "duration_seconds": duration,
-        }
-    return {
-        "recovered": True,
-        "packages": plan.packages,
-        "reasoning": plan.reasoning,
-        "duration_seconds": duration,
-    }
 
 
 def _run_pytest_suite(
@@ -1147,410 +927,8 @@ def _run_pytest_suite(
     }
 
 
-def _run_terminal_check(
-    sandbox_dir: Path,
-    command: list[str] | None,
-    timeout: int,
-    runtime: str,
-) -> dict[str, Any]:
-    """Run a caller-selected, shell-free project check and capture its terminal diagnostics."""
-    if not command:
-        return {
-            "enabled": False,
-            "passed": True,
-            "command": [],
-            "exit_code": 0,
-            "stdout": "",
-            "stderr": "",
-            "summary": "No terminal check requested",
-        }
-
-    executable = Path(command[0]).name
-    if executable not in TERMINAL_COMMANDS:
-        raise ValueError(f"Unsupported terminal command: {executable}")
-    if len(command) > 32 or any(len(token) > 512 for token in command):
-        raise ValueError("Terminal command is too long")
-
-    normalized_command = list(command)
-    if executable in {"python", "python3"}:
-        normalized_command[0] = VENV_PYTHON
-    code, stdout, stderr, duration = _run_cmd(
-        normalized_command,
-        cwd=sandbox_dir,
-        timeout=timeout,
-        runtime=runtime,
-    )
-    return {
-        "enabled": True,
-        "passed": code == 0,
-        "command": command,
-        "exit_code": code,
-        "stdout": stdout[-3000:],
-        "stderr": stderr[-3000:],
-        "duration_seconds": duration,
-        "summary": "Terminal check passed" if code == 0 else f"Terminal check failed (exit code {code})",
-    }
 
 
-async def run_sandbox_validation(
-    repo_full_name: str,
-    file_rewrites: dict[str, str],
-    timeout_seconds: int = 45,
-    runtime: str | None = None,
-    terminal_command: list[str] | None = None,
-) -> dict[str, Any]:
-    """
-    Copy repo into an isolated temp directory, apply file rewrites,
-    and execute syntax checks, linters, type checks, and pytest suite.
-    """
-    runtime = (runtime or SANDBOX_RUNTIME).lower()
-    if runtime not in {"process", "docker"}:
-        raise ValueError(f"Unsupported sandbox runtime: {runtime}")
-
-    # 1. Fetch repo and 2. copy into an isolated sandbox dir, under the per-repo lock so
-    # a concurrent run's clone/update can't corrupt the tree we copy.
-    sandbox_id = str(uuid.uuid4())[:8]
-    temp_dir = Path(tempfile.gettempdir()) / f"patchwork_sandbox_{sandbox_id}"
-
-    def _ignore_patterns(path, names):
-        return {".git", ".venv", "__pycache__", ".pytest_cache", ".mypy_cache"}
-
-    t_start = time.time()
-    try:
-        async with repo_lock(repo_full_name):
-            local_repo = await asyncio.to_thread(_clone_or_update, repo_full_name)
-            await asyncio.to_thread(
-                shutil.copytree,
-                local_repo,
-                temp_dir,
-                ignore=_ignore_patterns,
-                symlinks=True,  # never copy host files a repo symlink points at
-                dirs_exist_ok=True,
-            )
-
-        # 3. Apply file rewrites
-        for rel_path, content in file_rewrites.items():
-            dest_file = _safe_sandbox_path(temp_dir, rel_path)
-            dest_file.parent.mkdir(parents=True, exist_ok=True)
-            original = dest_file.read_text(encoding="utf-8", errors="replace") if dest_file.exists() else None
-            dest_file.write_text(
-                _safe_rewrite_content(rel_path, content, original),
-                encoding="utf-8",
-            )
-
-        target_files = list(file_rewrites.keys())
-
-        logger.info(
-            "Sandbox validation started repo=%s sandbox=%s runtime=%s changed_files=%d",
-            repo_full_name,
-            sandbox_id,
-            runtime,
-            len(file_rewrites),
-        )
-        # 4. Run Check Suite in threadpool
-        syntax_res = await asyncio.to_thread(_check_syntax, temp_dir, target_files, runtime)
-        lint_res = await asyncio.to_thread(_check_linters, temp_dir, target_files, runtime)
-        type_res = await asyncio.to_thread(_check_types, temp_dir, target_files, runtime)
-        terminal_res = await asyncio.to_thread(
-            _run_terminal_check, temp_dir, terminal_command, timeout_seconds, runtime
-        )
-        test_res = await asyncio.to_thread(
-            _run_pytest_suite, temp_dir, target_files, timeout_seconds, runtime
-        )
-        if test_res.get("setup_error") and runtime == "process":
-            recovery = await _recover_sandbox_dependencies(
-                sandbox_dir=temp_dir,
-                python_path=test_res.get("python_path", ""),
-                setup_error=test_res.get("output", ""),
-                runtime=runtime,
-            )
-            test_res["dependency_recovery"] = recovery
-            if recovery.get("recovered"):
-                test_res = await asyncio.to_thread(
-                    _run_pytest_suite,
-                    temp_dir,
-                    target_files,
-                    timeout_seconds,
-                    runtime,
-                    test_res.get("python_path"),
-                )
-
-        # After the tests so pip-audit can read the venv they installed.
-        security_res = await asyncio.to_thread(_check_security, temp_dir, target_files, runtime)
-
-        total_duration = round(time.time() - t_start, 2)
-
-        # 5. Compute overall score & status
-        all_passed = (
-            syntax_res["passed"]
-            and lint_res["passed"]
-            and type_res["passed"]
-            and terminal_res["passed"]
-            and test_res["passed"]
-            and security_res["passed"]
-        )
-        has_warnings = (not lint_res["passed"]) or (not type_res["passed"])
-
-        if all_passed and not has_warnings:
-            overall_status = "passed"
-            score = 100
-        elif all_passed and has_warnings:
-            overall_status = "warnings"
-            score = 85
-        else:
-            overall_status = "failed"
-            score = max(0, 50 - (test_res.get("failed_count", 1) * 15))
-
-        return {
-            "success": all_passed,
-            "overall_status": overall_status,
-            "score": score,
-            "execution_time_seconds": total_duration,
-            "environment": f"{runtime}_sandbox",
-            "checks": {
-                "syntax": syntax_res,
-                "linter": lint_res,
-                "type_check": type_res,
-                "terminal": terminal_res,
-                "tests": test_res,
-                "security": security_res,
-            },
-            "summary": f"{test_res['summary']} | {lint_res['summary']} | {type_res['summary']} | {security_res['summary']}",
-            "modified_files": target_files,
-        }
-
-    finally:
-        # 6. Teardown & cleanup sandbox directory
-        if temp_dir.exists():
-            shutil.rmtree(temp_dir, ignore_errors=True)
-
-            logger.info(
-                "Sandbox validation completed repo=%s sandbox=%s status=%s duration_seconds=%.2f",
-                repo_full_name,
-                sandbox_id,
-                locals().get("overall_status", "error"),
-                round(time.time() - t_start, 2),
-            )
-
-async def auto_heal_code(
-    repo_full_name: str,
-    feature_or_issue_title: str,
-    file_rewrites: dict[str, str],
-    sandbox_diagnostics: dict[str, Any],
-    attempt: int = 1,
-    max_attempts: int | None = MAX_HEAL_ATTEMPTS,
-    diff_history: list[dict[str, Any]] | None = None,
-    runtime: str | None = None,
-    terminal_command: list[str] | None = None,
-) -> dict[str, Any]:
-    """
-    Prompt the configured AI provider with validation diagnostics to automatically
-    heal and regenerate clean, working file rewrites.
-
-    Continues until the sandbox passes. Each attempt is tracked in diff_history
-    so the LLM and caller can see what was already tried. Set
-    OPENROUTER_HEAL_MAX_ATTEMPTS to an integer when an operational cap is needed.
-    """
-    if diff_history is None:
-        diff_history = []
-
-    if max_attempts is None:
-        configured_limit = os.getenv("OPENROUTER_HEAL_MAX_ATTEMPTS", "3").strip()
-        max_attempts = int(configured_limit) if configured_limit else None
-
-    if max_attempts is not None and attempt > max_attempts:
-        return {
-            "file_rewrites": file_rewrites,
-            "healing_analysis": (
-                f"Exhausted {max_attempts} heal attempts without passing all checks. "
-                "Manual review is required."
-            ),
-            "healed": False,
-            "attempts_used": attempt - 1,
-            "diff_history": diff_history,
-            "sandbox_result": sandbox_diagnostics,
-        }
-
-    client = get_llm_client()
-
-    test_output = sandbox_diagnostics.get("checks", {}).get("tests", {}).get("output", "")
-    # CI repair has no sandbox test output; its evidence is the failed workflow logs
-    if not test_output:
-        test_output = "\n\n".join(
-            f"[{f.get('name')}]\n{(f.get('logs') or '')[-6000:]}"
-            for f in sandbox_diagnostics.get("workflow_failures", [])
-        )
-    syntax_errors = sandbox_diagnostics.get("checks", {}).get("syntax", {}).get("errors", [])
-    lint_warnings = sandbox_diagnostics.get("checks", {}).get("linter", {}).get("warnings", [])
-    type_errors = sandbox_diagnostics.get("checks", {}).get("type_check", {}).get("errors", [])
-    terminal_check = sandbox_diagnostics.get("checks", {}).get("terminal", {})
-    security_findings = [
-        f for f in sandbox_diagnostics.get("checks", {}).get("security", {}).get("findings", [])
-        if f.get("severity") == "high"
-    ]
-
-    current_code_blocks = "\n\n".join(
-        f"=== FILE: {path} ===\n{content}\n=== END FILE ==="
-        for path, content in file_rewrites.items()
-    )
-
-    prior_attempts_block = ""
-    if diff_history:
-        prior_attempts_block = "\n\nPRIOR HEAL ATTEMPTS (do NOT repeat the same fix):\n"
-        for entry in diff_history:
-            prior_attempts_block += (
-                f"- Attempt {entry['attempt']}: {entry['analysis']}\n"
-                f"  Result: {entry['result_summary']}\n"
-            )
-
-    heal_prompt = textwrap.dedent(f"""
-        You are an expert Python engineer fixing code that failed sandbox validation tests or linters.
-
-        Repository: {repo_full_name}
-        Context: {feature_or_issue_title}
-        Heal attempt: {attempt} ({'unlimited' if max_attempts is None else f'of {max_attempts}'})
-
-        CURRENT PROPOSED CODE:
-        {current_code_blocks}
-
-        VALIDATION DIAGNOSTICS & TRACEBACKS:
-        - Syntax Errors: {json.dumps(syntax_errors, indent=2)}
-        - Test Suite Failure Log:
-        {test_output or '(No pytest output)'}
-        - Type Errors: {json.dumps(type_errors, indent=2)}
-        - Lint Warnings: {json.dumps(lint_warnings[:5], indent=2)}
-        - Terminal Check: {json.dumps(terminal_check, indent=2)}
-        - High-Severity Security Findings: {json.dumps(security_findings, indent=2)}
-        {prior_attempts_block}
-
-        Instructions:
-        Ponytail "Lazy Senior Dev" Guidelines:
-        - Prefer the simplest, shortest working diff to fix the tests (delete over addition).
-        - Fix root causes (shared functions), not just symptoms.
-        - No unrequested boilerplate or premature abstractions.
-        - Never compromise on security or error handling.
-
-        1. Analyze the exact failure traceback and errors.
-        2. Fix the bug, broken imports, missing methods, or syntax errors.
-        3. Output the COMPLETE corrected file contents for each file that needs changes.
-        4. Use EXACT format:
-        === FILE: path/to/file.py ===
-        <complete corrected file content>
-        === END FILE ===
-
-        After the file blocks, provide a short ANALYSIS:
-        ANALYSIS:
-        - Root cause of the failure (1-2 sentences)
-        - How the fix resolves the tests (1-2 sentences)
-    """).strip()
-
-    resp = await client.generate(
-        model=model_for("coding"),
-        prompt=heal_prompt,
-        think=False,
-        system="You are an expert code debugger. Output corrected files in === FILE: ... === format, followed by ANALYSIS.",
-        options={"temperature": 0.1, "num_predict": 4096},
-    )
-
-    raw = resp.response
-    from app.agent_service import _parse_file_rewrites
-
-    parsed_rewrites = _parse_file_rewrites(raw)
-    parsed_rewrites = {
-        path: content
-        for path, content in parsed_rewrites.items()
-        if "=== FILE:" not in content and "=== END FILE ===" not in content
-    }
-    new_rewrites = {**file_rewrites, **parsed_rewrites}
-
-    cleaned = re.sub(r"<think>[\s\S]*?</think>", "", raw, flags=re.IGNORECASE).strip()
-    analysis_match = re.search(r"ANALYSIS:([\s\S]+)", cleaned or raw, re.IGNORECASE)
-    analysis_text = analysis_match.group(1).strip() if analysis_match else "Automatically resolved test failures."
-
-    revalidation = await run_sandbox_validation(
-        repo_full_name=repo_full_name,
-        file_rewrites=new_rewrites,
-        terminal_command=terminal_command,
-        runtime=runtime,
-    )
-
-    diff_history.append({
-        "attempt": attempt,
-        "analysis": analysis_text[:200],
-        "result_summary": revalidation.get("summary", "unknown"),
-        "passed": revalidation.get("success", False),
-    })
-
-    if revalidation.get("overall_status") == "passed":
-        return {
-            "file_rewrites": new_rewrites,
-            "healing_analysis": analysis_text,
-            "healed": True,
-            "attempts_used": attempt,
-            "diff_history": diff_history,
-            "sandbox_result": revalidation,
-        }
-
-    return await auto_heal_code(
-        repo_full_name=repo_full_name,
-        feature_or_issue_title=feature_or_issue_title,
-        file_rewrites=new_rewrites,
-        sandbox_diagnostics=revalidation,
-        attempt=attempt + 1,
-        max_attempts=max_attempts,
-        diff_history=diff_history,
-        runtime=runtime,
-        terminal_command=terminal_command,
-    )
 
 
-async def run_sandbox_validation_with_auto_heal(
-    repo_full_name: str,
-    title: str,
-    file_rewrites: dict[str, str],
-    runtime: str | None = None,
-    terminal_command: list[str] | None = None,
-) -> dict[str, Any]:
-    """Verify proposed code and automatically repair failures in isolated copies."""
-    initial_result = await run_sandbox_validation(
-        repo_full_name=repo_full_name,
-        file_rewrites=file_rewrites,
-        terminal_command=terminal_command,
-        runtime=runtime,
-    )
-    if initial_result.get("overall_status") == "passed":
-        return {**initial_result, "file_rewrites": file_rewrites}
 
-    # A setup/environment failure (missing deps, no Docker) is not something the LLM can
-    # fix by rewriting code, so don't burn heal attempts on it.
-    if initial_result.get("checks", {}).get("tests", {}).get("setup_error"):
-        return {**initial_result, "file_rewrites": file_rewrites}
-
-    try:
-        healing = await auto_heal_code(
-            repo_full_name=repo_full_name,
-            feature_or_issue_title=title,
-            file_rewrites=file_rewrites,
-            sandbox_diagnostics=initial_result,
-            terminal_command=terminal_command,
-            runtime=runtime,
-        )
-    except Exception:
-        logger.exception("Automatic sandbox repair failed repo=%s", repo_full_name)
-        return {
-            **initial_result,
-            "file_rewrites": file_rewrites,
-            "healing_analysis": "Automatic repair failed; original sandbox diagnostics are shown.",
-            "healed": False,
-            "healing_attempts": 0,
-            "healing_history": [],
-        }
-    final_result = healing.get("sandbox_result") or initial_result
-    return {
-        **final_result,
-        "file_rewrites": healing.get("file_rewrites", file_rewrites),
-        "healing_analysis": healing.get("healing_analysis"),
-        "healed": healing.get("healed", False),
-        "healing_attempts": healing.get("attempts_used", 0),
-        "healing_history": healing.get("diff_history", []),
-    }
