@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import time
+import unicodedata
 import zipfile
 from pathlib import Path
 
@@ -48,6 +49,7 @@ def denylist() -> list[list[str]]:
 
 
 def words(text: str) -> list[str]:
+    text = unicodedata.normalize("NFKC", text)  # NFD "Zoë" (macOS paths, pasted text) == NFC "Zoë"
     text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)  # CamelCase -> separate words (AcmeCorpClient)
     return re.findall(r"[^\W_]+", text.casefold())  # Unicode letters/digits; '_' and punctuation split words
 
@@ -325,16 +327,16 @@ def guard(a) -> None:
     if a.staged:
         path, prev = "?", ""
         # --text/--no-textconv: binary and -diff files show their bytes; --no-renames: a rename shows its new path
-        diff = subprocess.run(["git", "-C", a.repo, "diff", "--cached", "--no-color", "--no-ext-diff", "--no-renames",
-                               "--text", "--no-textconv", "-U0"],
-                              check=True, capture_output=True, text=True, errors="replace").stdout
-        for l in diff.splitlines():
+        # quotepath=false: non-ASCII file names appear as themselves, not "\346..." escapes
+        diff = subprocess.run(["git", "-c", "core.quotepath=false", "-C", a.repo, "diff", "--cached", "--no-color",
+                               "--no-ext-diff", "--no-renames", "--text", "--no-textconv", "-U0"],
+                              check=True, capture_output=True).stdout.decode("utf-8", "replace")  # bytes: text
+        # mode would turn a bare \r into a line break and drop the text after it
+        for l in diff.split("\n"):  # not splitlines(): \x0c, \r etc. inside binary content would drop text
             if l.startswith("+++ ") and prev.startswith("--- "):  # a header, not a content line "++ ..."
                 path = l[6:] if l.startswith("+++ b/") else l[4:]
                 lines.append((path, path))  # file names go public too
-            elif l.startswith("+") and not l.startswith("+++ "):
-                lines.append((path, l[1:]))
-            elif l.startswith("+++ "):
+            elif l.startswith("+"):
                 lines.append((path, l[1:]))
             prev = l
     if a.message:

@@ -267,7 +267,19 @@ with mock.patch("sys.stdin", io.StringIO("refs/heads/acme-corp-fix 1 refs/heads/
     assert audit.main(["guard", "--stdin"]) == 1  # pre-push: branch names go public too
 with mock.patch("sys.stdin", io.StringIO("refs/heads/c-007-fix 1 refs/heads/c-007-fix 0\n")):
     assert audit.main(["guard", "--stdin"]) == 0
+for name, body in (("ff.bin", b"k\x0cAcme Corp\n"), ("cr.txt", b"k\rAcme Corp\n")):  # control bytes before a name
+    (g / name).write_bytes(body)
+    subprocess.run(gg + ["add", name], check=True)
+    assert audit.main(["guard", "--repo", str(g), "--staged"]) == 1, name
+    subprocess.run(gg + ["reset", "-q"], check=True); (g / name).unlink()
+deny.write_text("Acme Corp\nZoë\n")  # NFC entry
+(g / "nfd.md").write_text("Zoë says hi\n"); subprocess.run(gg + ["add", "nfd.md"], check=True)  # NFD text
+assert audit.main(["guard", "--repo", str(g), "--staged"]) == 1
+subprocess.run(gg + ["reset", "-q"], check=True); (g / "nfd.md").unlink()
 deny.write_text("Acme Corp\n東京商事\n")  # non-ASCII names are real tokens, not dropped
+(g / "東京商事.md").write_text("clean\n"); subprocess.run(gg + ["add", "東京商事.md"], check=True)  # git quotes such paths
+assert audit.main(["guard", "--repo", str(g), "--staged"]) == 1
+subprocess.run(gg + ["reset", "-q"], check=True); (g / "東京商事.md").unlink()
 (g / "jp.md").write_text("取引先: 東京商事\n"); subprocess.run(gg + ["add", "jp.md"], check=True)
 assert audit.main(["guard", "--repo", str(g), "--staged"]) == 1
 subprocess.run(gg + ["reset", "-q"], check=True); (g / "jp.md").unlink()

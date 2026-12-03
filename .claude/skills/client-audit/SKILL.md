@@ -22,7 +22,8 @@ The guard does **not** see:
 - PR titles and bodies;
 - commits made with hooks off, such as `--no-verify`, or a rebase or cherry-pick;
 - a branch that predates `.githooks/`, until it merges `main`;
-- a name wrapped across two lines.
+- a name wrapped across two lines;
+- text placed after a hand-typed scissors line (`# --- >8 ---`) in a `-m` message.
 
 Check those by hand.
 
