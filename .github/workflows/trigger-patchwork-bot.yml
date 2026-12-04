@@ -25,7 +25,10 @@ jobs:
       - run: |
           test -n "$GH_TOKEN" || { echo "::error::RUNNER_DISPATCH_TOKEN secret is not set"; exit 1; }
           today=$(date -u +%F)
-          fired=$(gh run list -R "$RUNNER" -w patchwork-bot.yml --event schedule --created ">=$today" --json databaseId --jq length)
+          # REST only: `gh run list -w` / `gh workflow run` also query GraphQL for the default
+          # branch, which needs Contents access this Actions-only token doesn't have.
+          wf="repos/$RUNNER/actions/workflows/patchwork-bot.yml"
+          fired=$(gh api "$wf/runs?event=schedule&created=%3E%3D$today" --jq .total_count)
           if [ "$fired" -gt 0 ]; then echo "The runner's own schedule already ran today; nothing to do."; exit 0; fi
-          gh workflow run patchwork-bot.yml -R "$RUNNER" -f command=run
+          gh api -X POST "$wf/dispatches" -f ref=main -f "inputs[command]=run"
           echo "Started today's patchwork-bot run."
