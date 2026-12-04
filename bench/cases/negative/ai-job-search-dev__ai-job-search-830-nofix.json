@@ -1,0 +1,12 @@
+{
+  "id": "ai-job-search-dev__ai-job-search-830-nofix",
+  "repo": "ai-job-search-dev/ai-job-search",
+  "pr": 830,
+  "url": "https://github.com/ai-job-search-dev/ai-job-search/pull/830",
+  "base_sha": "e9ab29dcc20b3d802356077b02898cd97db0d312",
+  "test_files": [
+    "tests/test_scrape_state.py"
+  ],
+  "test_patch": "diff --git a/tests/test_scrape_state.py b/tests/test_scrape_state.py\nindex d2dbe2c09f..89bfd05725 100644\n--- a/tests/test_scrape_state.py\n+++ b/tests/test_scrape_state.py\n@@ -70,6 +70,18 @@ def test_store_adds_only_new_jobs_and_preserves_ranked_history(self):\n         self.assertEqual(stored[\"legacy_key\"], old[\"legacy_key\"])\n         self.assertEqual(stored[\"fresh_builder\"], fresh)\n \n+    def test_c_sharp_and_c_plus_plus_titles_are_different_postings(self):\n+        base = {\n+            \"company\": \"Acme\", \"first_seen\": \"2026-10-21\", \"posted_date\": None, \"deadline\": None,\n+            \"fit\": \"high\", \"status\": \"new\", \"portal\": \"example-search\", \"source\": \"cli\",\n+        }\n+        cpp = {**base, \"title\": \"C++ Developer\", \"url\": \"https://jobs.test/1111111\"}\n+        self.assertEqual(len(self.run_tool(\"store\", [cpp])[\"added\"]), 1)\n+        csharp = {**base, \"title\": \"C# Developer\", \"url\": \"https://jobs.test/2222222\"}\n+        out = self.run_tool(\"candidates\", [csharp])\n+        self.assertEqual(out[\"selected\"], [csharp])\n+        self.assertEqual(len(self.run_tool(\"store\", [csharp])[\"added\"]), 1)\n+\n     def test_store_creates_missing_history_and_rejects_partial_entries_without_writing(self):\n         good = {\n             \"title\": \"Builder\", \"company\": \"Fresh\", \"url\": \"https://jobs.test/fresh\",\n",
+  "fix_patch": ""
+}

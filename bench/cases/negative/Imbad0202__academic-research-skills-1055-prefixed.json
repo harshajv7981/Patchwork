@@ -1,0 +1,12 @@
+{
+  "id": "Imbad0202__academic-research-skills-1055-prefixed",
+  "repo": "Imbad0202/academic-research-skills",
+  "pr": 1055,
+  "url": "https://github.com/Imbad0202/academic-research-skills/pull/1055",
+  "base_sha": "fd5ff1b858374219b4d342e38587b66e18f61cbd",
+  "test_files": [
+    "scripts/adapters/tests/test_zotero.py"
+  ],
+  "test_patch": "diff --git a/scripts/adapters/tests/test_zotero.py b/scripts/adapters/tests/test_zotero.py\nindex 98afe28c0..eea72dd4c 100644\n--- a/scripts/adapters/tests/test_zotero.py\n+++ b/scripts/adapters/tests/test_zotero.py\n@@ -452,3 +452,12 @@ def test_zotero_map_venue_type_unknown_and_absent():\n     assert z.map_venue_type(\"blogPost\") == (\"unknown\", \"unknown\")\n     assert z.map_venue_type(None) == (\"unknown\", \"unknown\")\n     assert z.map_venue_type(\"\") == (\"unknown\", \"unknown\")\n+\n+\n+def test_strip_doi_url_prefixes():\n+    z = _import_zotero()\n+    # literature_corpus_entry.schema.json requires a bare DOI (^10\\.).\n+    for raw in (\"10.1000/xyz\", \"doi:10.1000/xyz\", \"https://doi.org/10.1000/xyz\",\n+                \"https://dx.doi.org/10.1000/xyz\", \"http://dx.doi.org/10.1000/xyz\",\n+                \"https://www.doi.org/10.1000/xyz\"):\n+        assert z.strip_doi(raw) == \"10.1000/xyz\", raw\ndiff --git a/scripts/adapters/zotero.py b/scripts/adapters/zotero.py\nindex aa1f13faf..df02d771f 100755\n--- a/scripts/adapters/zotero.py\n+++ b/scripts/adapters/zotero.py\n@@ -66,6 +66,7 @@ def map_venue_type(item_type: str | None) -> tuple[str, str]:\n \n RE_YEAR = re.compile(r\"\\b((?:19|20)\\d{2})\\b\")\n RE_STRIP_HTML = re.compile(r\"<[^>]+>\")\n+RE_DOI_PREFIX = re.compile(r\"^(?:https?://(?:dx\\.|www\\.)?doi\\.org/|doi:)\", re.I)\n \n # Design doc \u00a7410: date strings whose first token is a month or season name\n # are ambiguous and must be rejected \u2014 the year may be in a non-standard position.\n@@ -160,12 +161,7 @@ def extract_year(date_val: str | dict | None) -> int | None:\n def strip_doi(doi: str | None) -> str | None:\n     if not doi:\n         return None\n-    doi = doi.strip()\n-    for prefix in (\"doi:\", \"DOI:\", \"https://doi.org/\", \"http://doi.org/\"):\n-        if doi.lower().startswith(prefix.lower()):\n-            doi = doi[len(prefix):]\n-            break\n-    return doi.strip() or None\n+    return RE_DOI_PREFIX.sub(\"\", doi.strip()).strip() or None\n \n \n def main() -> int:\n",
+  "fix_patch": ""
+}

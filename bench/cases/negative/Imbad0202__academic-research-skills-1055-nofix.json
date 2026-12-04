@@ -1,0 +1,12 @@
+{
+  "id": "Imbad0202__academic-research-skills-1055-nofix",
+  "repo": "Imbad0202/academic-research-skills",
+  "pr": 1055,
+  "url": "https://github.com/Imbad0202/academic-research-skills/pull/1055",
+  "base_sha": "fd5ff1b858374219b4d342e38587b66e18f61cbd",
+  "test_files": [
+    "scripts/adapters/tests/test_zotero.py"
+  ],
+  "test_patch": "diff --git a/scripts/adapters/tests/test_zotero.py b/scripts/adapters/tests/test_zotero.py\nindex 98afe28c0..eea72dd4c 100644\n--- a/scripts/adapters/tests/test_zotero.py\n+++ b/scripts/adapters/tests/test_zotero.py\n@@ -452,3 +452,12 @@ def test_zotero_map_venue_type_unknown_and_absent():\n     assert z.map_venue_type(\"blogPost\") == (\"unknown\", \"unknown\")\n     assert z.map_venue_type(None) == (\"unknown\", \"unknown\")\n     assert z.map_venue_type(\"\") == (\"unknown\", \"unknown\")\n+\n+\n+def test_strip_doi_url_prefixes():\n+    z = _import_zotero()\n+    # literature_corpus_entry.schema.json requires a bare DOI (^10\\.).\n+    for raw in (\"10.1000/xyz\", \"doi:10.1000/xyz\", \"https://doi.org/10.1000/xyz\",\n+                \"https://dx.doi.org/10.1000/xyz\", \"http://dx.doi.org/10.1000/xyz\",\n+                \"https://www.doi.org/10.1000/xyz\"):\n+        assert z.strip_doi(raw) == \"10.1000/xyz\", raw\n",
+  "fix_patch": ""
+}

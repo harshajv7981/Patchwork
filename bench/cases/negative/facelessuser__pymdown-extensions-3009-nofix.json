@@ -1,0 +1,12 @@
+{
+  "id": "facelessuser__pymdown-extensions-3009-nofix",
+  "repo": "facelessuser/pymdown-extensions",
+  "pr": 3009,
+  "url": "https://github.com/facelessuser/pymdown-extensions/pull/3009",
+  "base_sha": "f6c4b7e5f359a58da15843ad0f346038c10e5158",
+  "test_files": [
+    "tests/test_extensions/test_striphmtl.py"
+  ],
+  "test_patch": "diff --git a/tests/test_extensions/test_striphmtl.py b/tests/test_extensions/test_striphmtl.py\nindex ebaeeed5c..78c7abf3c 100644\n--- a/tests/test_extensions/test_striphmtl.py\n+++ b/tests/test_extensions/test_striphmtl.py\n@@ -47,3 +47,31 @@ def test_multiple_inline(self):\n             ''',\n             True\n         )\n+\n+\n+class TestStripHTMLKeepComments(util.MdCase):\n+    \"\"\"Test stripping with comments preserved.\"\"\"\n+\n+    extension = ['pymdownx.striphtml']\n+    extension_configs = {\n+        'pymdownx.striphtml': {\n+            'strip_comments': False\n+        }\n+    }\n+\n+    def test_keep_comments(self):\n+        \"\"\"Test that comments are kept and `on*` attributes are still stripped.\"\"\"\n+\n+        self.check_markdown(\n+            r'''\n+            <!-- comment -->\n+\n+            <div onclick=\"alert()\">text</div>\n+            ''',\n+            r'''\n+            <!-- comment -->\n+\n+            <div>text</div>\n+            ''',\n+            True\n+        )\n",
+  "fix_patch": ""
+}

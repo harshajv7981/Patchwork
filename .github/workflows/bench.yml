@@ -1,5 +1,6 @@
 # Replays the bench case sets (bench/cases/*) through the sandbox. Public data only, no secrets.
 # Each set runs as its own job; the Phase 0 gate is every set finishing inside 90 minutes.
+# A job fails when a case the committed baseline reproduced stops reproducing, or a negative is "proven".
 name: bench
 
 on:
@@ -10,7 +11,7 @@ on:
     inputs:
       set:
         type: choice
-        options: [all, history, swt_lite, bugsinpy]
+        options: [all, history, negative, swt_lite, bugsinpy]
         default: all
 
 permissions:
@@ -21,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        set: ${{ fromJSON((inputs.set || 'all') == 'all' && '["history","swt_lite","bugsinpy"]' || format('["{0}"]', inputs.set)) }}
+        set: ${{ fromJSON((inputs.set || 'all') == 'all' && '["history","negative","swt_lite","bugsinpy"]' || format('["{0}"]', inputs.set)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -48,13 +49,14 @@ jobs:
 
       - name: Replay ${{ matrix.set }}
         run: |
-          .venv/bin/python bench/check.py --set ${{ matrix.set }}
+          rc=0; .venv/bin/python bench/check.py --set ${{ matrix.set }} || rc=$?
           {
             echo "### bench: ${{ matrix.set }}"
             echo '```json'
             .venv/bin/python -c "import json,glob; print(json.dumps(json.load(open(sorted(glob.glob('bench/results/${{ matrix.set }}-*.json'))[-1]))['summary'], indent=2))"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc  # 1 = a regression against the committed baseline, or a false proof
 
       - uses: actions/upload-artifact@v4
         if: always()

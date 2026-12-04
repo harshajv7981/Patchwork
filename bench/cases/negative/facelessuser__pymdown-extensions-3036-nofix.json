@@ -1,0 +1,12 @@
+{
+  "id": "facelessuser__pymdown-extensions-3036-nofix",
+  "repo": "facelessuser/pymdown-extensions",
+  "pr": 3036,
+  "url": "https://github.com/facelessuser/pymdown-extensions/pull/3036",
+  "base_sha": "7a3f1715c6903621ae96b9024c7d372636a5fa86",
+  "test_files": [
+    "tests/test_extensions/test_blocks/test_captions.py"
+  ],
+  "test_patch": "diff --git a/tests/test_extensions/test_blocks/test_captions.py b/tests/test_extensions/test_blocks/test_captions.py\nindex ea6c19b12..207d06af3 100644\n--- a/tests/test_extensions/test_blocks/test_captions.py\n+++ b/tests/test_extensions/test_blocks/test_captions.py\n@@ -1264,6 +1264,31 @@ def test_existing_fig_caption(self):\n             True\n         )\n \n+    def test_caption_inside_untyped_figure(self):\n+        \"\"\"Test a numbered caption nested in a figure not created by the caption block.\"\"\"\n+\n+        self.check_markdown(\n+            R\"\"\"\n+            <figure markdown>\n+            Some text.\n+            /// figure-caption\n+            Caption.\n+            ///\n+            </figure>\n+            \"\"\",\n+            R\"\"\"\n+            <figure>\n+            <figure id=\"__figure-caption_1\">\n+            <p>Some text.</p>\n+            <figcaption>\n+            <p><span class=\"caption-prefix\">Figure 1.</span> Caption.</p>\n+            </figcaption>\n+            </figure>\n+            </figure>\n+            \"\"\",\n+            True\n+        )\n+\n     def test_inject_new_p_in_caption(self):\n         \"\"\"Test `auto` cases that require the prefix to be injected in a new paragraph.\"\"\"\n \n",
+  "fix_patch": ""
+}
