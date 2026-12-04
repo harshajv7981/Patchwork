@@ -1,0 +1,11 @@
+{
+  "id": "keras-45",
+  "repo": "keras-team/keras",
+  "url": "https://github.com/keras-team/keras/commit/159bb1aac17a8de0f96997d35703b8f26926a848",
+  "base_sha": "d368dc870bfd8fdd4ca0ff82bd5b61aa549291c5",
+  "test_patch": "diff --git a/tests/keras/layers/recurrent_test.py b/tests/keras/layers/recurrent_test.py\nindex 19d318a060a3..20f0065f376c 100644\n--- a/tests/keras/layers/recurrent_test.py\n+++ b/tests/keras/layers/recurrent_test.py\n@@ -183,6 +183,12 @@ def test_implementation_mode(layer_class):\n                            'dropout': 0.1,\n                            'recurrent_dropout': 0.1},\n                    input_shape=(num_samples, timesteps, embedding_dim))\n+        # Without bias\n+        layer_test(layer_class,\n+                   kwargs={'units': units,\n+                           'implementation': mode,\n+                           'use_bias': False},\n+                   input_shape=(num_samples, timesteps, embedding_dim))\n \n \n @rnn_test\n",
+  "fix_patch": "diff --git a/keras/layers/recurrent.py b/keras/layers/recurrent.py\nindex ec9fa871..46eb08cd 100644\n--- a/keras/layers/recurrent.py\n+++ b/keras/layers/recurrent.py\n@@ -1803,10 +1803,15 @@ class LSTMCell(Layer):\n                 inputs_f = inputs\n                 inputs_c = inputs\n                 inputs_o = inputs\n-            x_i = K.dot(inputs_i, self.kernel_i) + self.bias_i\n-            x_f = K.dot(inputs_f, self.kernel_f) + self.bias_f\n-            x_c = K.dot(inputs_c, self.kernel_c) + self.bias_c\n-            x_o = K.dot(inputs_o, self.kernel_o) + self.bias_o\n+            x_i = K.dot(inputs_i, self.kernel_i)\n+            x_f = K.dot(inputs_f, self.kernel_f)\n+            x_c = K.dot(inputs_c, self.kernel_c)\n+            x_o = K.dot(inputs_o, self.kernel_o)\n+            if self.use_bias:\n+                x_i = K.bias_add(x_i, self.bias_i)\n+                x_f = K.bias_add(x_f, self.bias_f)\n+                x_c = K.bias_add(x_c, self.bias_c)\n+                x_o = K.bias_add(x_o, self.bias_o)\n \n             if 0 < self.recurrent_dropout < 1.:\n                 h_tm1_i = h_tm1 * rec_dp_mask[0]\n",
+  "test_files": [
+    "tests/keras/layers/recurrent_test.py"
+  ]
+}

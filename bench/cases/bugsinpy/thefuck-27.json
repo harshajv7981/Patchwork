@@ -1,0 +1,11 @@
+{
+  "id": "thefuck-27",
+  "repo": "nvbn/thefuck",
+  "url": "https://github.com/nvbn/thefuck/commit/1becd92b126a368d6e7d93aa8eea209414ce4aa2",
+  "base_sha": "bc6b107066d3f1e60b4cfcaa8cf6399e98cf1b1c",
+  "test_patch": "diff --git a/tests/rules/test_open.py b/tests/rules/test_open.py\nindex 892f9b578..3c660eadf 100644\n--- a/tests/rules/test_open.py\n+++ b/tests/rules/test_open.py\n@@ -9,7 +9,10 @@\n     Command(script='open foo.org'),\n     Command(script='open foo.net'),\n     Command(script='open foo.se'),\n-    Command(script='open foo.io')])\n+    Command(script='open foo.io'),\n+    Command(script='xdg-open foo.com'),\n+    Command(script='gnome-open foo.com'),\n+    Command(script='kde-open foo.com')])\n def test_match(command):\n     assert match(command, None)\n \n@@ -20,6 +23,9 @@ def test_match(command):\n     (Command('open foo.org'), 'open http://foo.org'),\n     (Command('open foo.net'), 'open http://foo.net'),\n     (Command('open foo.se'), 'open http://foo.se'),\n-    (Command('open foo.io'), 'open http://foo.io')])\n+    (Command('open foo.io'), 'open http://foo.io'),\n+    (Command('xdg-open foo.io'), 'xdg-open http://foo.io'),\n+    (Command('gnome-open foo.io'), 'gnome-open http://foo.io'),\n+    (Command('kde-open foo.io'), 'kde-open http://foo.io')])\n def test_get_new_command(command, new_command):\n     assert get_new_command(command, None) == new_command\n",
+  "fix_patch": "diff --git a/thefuck/rules/open.py b/thefuck/rules/open.py\nindex 756f288..22aaea3 100644\n--- a/thefuck/rules/open.py\n+++ b/thefuck/rules/open.py\n@@ -23,4 +23,4 @@ def match(command, settings):\n \n \n def get_new_command(command, settings):\n-    return 'open http://' + command.script[5:]\n+    return command.script.replace('open ', 'open http://')\n",
+  "test_files": [
+    "tests/rules/test_open.py"
+  ]
+}

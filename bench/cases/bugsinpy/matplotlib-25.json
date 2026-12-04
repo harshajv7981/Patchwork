@@ -1,0 +1,11 @@
+{
+  "id": "matplotlib-25",
+  "repo": "matplotlib/matplotlib",
+  "url": "https://github.com/matplotlib/matplotlib/commit/184225bc5639fbd2f29c1253602806a8b6462d9f",
+  "base_sha": "9a5473dbac05f3d6773b42c8e16d58a7dc3159b8",
+  "test_patch": "diff --git a/lib/matplotlib/tests/test_collections.py b/lib/matplotlib/tests/test_collections.py\nindex c12ed7004d61..773093100349 100644\n--- a/lib/matplotlib/tests/test_collections.py\n+++ b/lib/matplotlib/tests/test_collections.py\n@@ -721,3 +721,10 @@ def test_pathcollection_legend_elements():\n         ax.add_artist(l)\n \n     fig.canvas.draw()\n+\n+\n+def test_EventCollection_nosort():\n+    # Check that EventCollection doesn't modify input in place\n+    arr = np.array([3, 2, 1, 10])\n+    coll = EventCollection(arr)\n+    np.testing.assert_array_equal(arr, np.array([3, 2, 1, 10]))\n",
+  "fix_patch": "diff --git a/lib/matplotlib/collections.py b/lib/matplotlib/collections.py\nindex b7a7219ca..74c8b936d 100644\n--- a/lib/matplotlib/collections.py\n+++ b/lib/matplotlib/collections.py\n@@ -1470,12 +1470,15 @@ class EventCollection(LineCollection):\n \n         .. plot:: gallery/lines_bars_and_markers/eventcollection_demo.py\n         \"\"\"\n-\n+        if positions is None:\n+            raise ValueError('positions must be an array-like object')\n+        # Force a copy of positions\n+        positions = np.array(positions, copy=True)\n         segment = (lineoffset + linelength / 2.,\n                    lineoffset - linelength / 2.)\n-        if positions is None or len(positions) == 0:\n+        if positions.size == 0:\n             segments = []\n-        elif hasattr(positions, 'ndim') and positions.ndim > 1:\n+        elif positions.ndim > 1:\n             raise ValueError('positions cannot be an array with more than '\n                              'one dimension.')\n         elif (orientation is None or orientation.lower() == 'none' or\n",
+  "test_files": [
+    "lib/matplotlib/tests/test_collections.py"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "pandas-34",
+  "repo": "pandas-dev/pandas",
+  "url": "https://github.com/pandas-dev/pandas/commit/cf9ec7854ecb80709804178e769425f02ddf8c64",
+  "base_sha": "02a134b2e4b12d7815554467107794384ac2ae1a",
+  "test_patch": "diff --git a/pandas/tests/resample/test_datetime_index.py b/pandas/tests/resample/test_datetime_index.py\nindex 3ad82b9e075a8..bbb294bc109c1 100644\n--- a/pandas/tests/resample/test_datetime_index.py\n+++ b/pandas/tests/resample/test_datetime_index.py\n@@ -1440,6 +1440,24 @@ def test_downsample_across_dst_weekly():\n     tm.assert_series_equal(result, expected)\n \n \n+def test_downsample_dst_at_midnight():\n+    # GH 25758\n+    start = datetime(2018, 11, 3, 12)\n+    end = datetime(2018, 11, 5, 12)\n+    index = pd.date_range(start, end, freq=\"1H\")\n+    index = index.tz_localize(\"UTC\").tz_convert(\"America/Havana\")\n+    data = list(range(len(index)))\n+    dataframe = pd.DataFrame(data, index=index)\n+    result = dataframe.groupby(pd.Grouper(freq=\"1D\")).mean()\n+    expected = DataFrame(\n+        [7.5, 28.0, 44.5],\n+        index=date_range(\"2018-11-03\", periods=3).tz_localize(\n+            \"America/Havana\", ambiguous=True\n+        ),\n+    )\n+    tm.assert_frame_equal(result, expected)\n+\n+\n def test_resample_with_nat():\n     # GH 13020\n     index = DatetimeIndex(\n",
+  "fix_patch": "diff --git a/pandas/core/resample.py b/pandas/core/resample.py\nindex 9e3318db3..2e1dcf8da 100644\n--- a/pandas/core/resample.py\n+++ b/pandas/core/resample.py\n@@ -1422,13 +1422,15 @@ class TimeGrouper(Grouper):\n         # because replace() will swallow the nanosecond part\n         # thus last bin maybe slightly before the end if the end contains\n         # nanosecond part and lead to `Values falls after last bin` error\n+        # GH 25758: If DST lands at midnight (e.g. 'America/Havana'), user feedback\n+        # has noted that ambiguous=True provides the most sensible result\n         binner = labels = date_range(\n             freq=self.freq,\n             start=first,\n             end=last,\n             tz=ax.tz,\n             name=ax.name,\n-            ambiguous=\"infer\",\n+            ambiguous=True,\n             nonexistent=\"shift_forward\",\n         )\n \n",
+  "test_files": [
+    "pandas/tests/resample/test_datetime_index.py"
+  ]
+}

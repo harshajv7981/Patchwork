@@ -1,0 +1,875 @@
+{
+  "summary": {
+    "reproduced": 0,
+    "total": 30,
+    "verdicts": {
+      "errors_before": 9,
+      "setup_error": 17,
+      "no_tests": 4
+    },
+    "minutes": 5.0
+  },
+  "cases": [
+    {
+      "id": "ansible-6",
+      "url": "https://github.com/ansible/ansible/commit/4881af2e7e0506ada0225fd764e874e20569d5b2",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.587,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "==================================== ERRORS ====================================\n________ ERROR collecting test/units/galaxy/test_collection_install.py _________\nImportError while importing test module '/workspace/test/units/galaxy/test_collection_install.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntest/units/galaxy/test_collection_install.py:21: in <module>\n    import ansible.module_utils.six.moves.urllib.error as urllib_error\nE   ModuleNotFoundError: No module named 'ansible'\n=========================== short test summary info ============================\nERROR test/units/galaxy/test_collection_install.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.16s",
+        "summary": "0 passed, 0 failed, 1 errors (0.587s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.588,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "==================================== ERRORS ====================================\n________ ERROR collecting test/units/galaxy/test_collection_install.py _________\nImportError while importing test module '/workspace/test/units/galaxy/test_collection_install.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntest/units/galaxy/test_collection_install.py:21: in <module>\n    import ansible.module_utils.six.moves.urllib.error as urllib_error\nE   ModuleNotFoundError: No module named 'ansible'\n=========================== short test summary info ============================\nERROR test/units/galaxy/test_collection_install.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.16s",
+        "summary": "0 passed, 0 failed, 1 errors (0.588s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "lib/ansible/galaxy/collection.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 20
+    },
+    {
+      "id": "black-12",
+      "url": "https://github.com/psf/black/commit/b53cb9474348e13533ccba3735191a55ef3da6c4",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 1
+    },
+    {
+      "id": "black-14",
+      "url": "https://github.com/psf/black/commit/dd8bde6d2fbfe8a7a11093e761a0cb5837efa96a",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 1
+    },
+    {
+      "id": "cookiecutter-1",
+      "url": "https://github.com/cookiecutter/cookiecutter/commit/7f6804c4953a18386809f11faf4d86898570debc",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 1
+    },
+    {
+      "id": "fastapi-2",
+      "url": "https://github.com/tiangolo/fastapi/commit/02441ff0313d5b471b662293244c53e712f1243f",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 1
+    },
+    {
+      "id": "keras-38",
+      "url": "https://github.com/keras-team/keras/commit/64f80d6077edd5f277a1181df94bf4510ea0517a",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.532,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n____________ ERROR collecting tests/keras/layers/recurrent_test.py _____________\nImportError while importing test module '/workspace/tests/keras/layers/recurrent_test.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/keras/layers/recurrent_test.py:2: in <module>\n    import numpy as np\nE   ModuleNotFoundError: No module named 'numpy'. Did you mean: 'runpy'?\n=========================== short test summary info ============================\nERROR tests/keras/layers/recurrent_test.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 warning, 1 error in 0.10s",
+        "summary": "0 passed, 0 failed, 1 errors (0.532s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.529,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n____________ ERROR collecting tests/keras/layers/recurrent_test.py _____________\nImportError while importing test module '/workspace/tests/keras/layers/recurrent_test.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/keras/layers/recurrent_test.py:2: in <module>\n    import numpy as np\nE   ModuleNotFoundError: No module named 'numpy'. Did you mean: 'runpy'?\n=========================== short test summary info ============================\nERROR tests/keras/layers/recurrent_test.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 warning, 1 error in 0.11s",
+        "summary": "0 passed, 0 failed, 1 errors (0.529s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "keras/layers/recurrent.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 3
+    },
+    {
+      "id": "keras-45",
+      "url": "https://github.com/keras-team/keras/commit/159bb1aac17a8de0f96997d35703b8f26926a848",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.522,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n____________ ERROR collecting tests/keras/layers/recurrent_test.py _____________\nImportError while importing test module '/workspace/tests/keras/layers/recurrent_test.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/keras/layers/recurrent_test.py:2: in <module>\n    import numpy as np\nE   ModuleNotFoundError: No module named 'numpy'. Did you mean: 'runpy'?\n=========================== short test summary info ============================\nERROR tests/keras/layers/recurrent_test.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 warning, 1 error in 0.10s",
+        "summary": "0 passed, 0 failed, 1 errors (0.522s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.524,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n____________ ERROR collecting tests/keras/layers/recurrent_test.py _____________\nImportError while importing test module '/workspace/tests/keras/layers/recurrent_test.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/keras/layers/recurrent_test.py:2: in <module>\n    import numpy as np\nE   ModuleNotFoundError: No module named 'numpy'. Did you mean: 'runpy'?\n=========================== short test summary info ============================\nERROR tests/keras/layers/recurrent_test.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 warning, 1 error in 0.10s",
+        "summary": "0 passed, 0 failed, 1 errors (0.524s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "keras/layers/recurrent.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 3
+    },
+    {
+      "id": "luigi-13",
+      "url": "https://github.com/spotify/luigi/commit/a8e64fe7f83d69702166a44c7e8cb9470ff31040",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.516,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n______________________ ERROR collecting test/file_test.py ______________________\nImportError while importing test module '/workspace/test/file_test.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntest/file_test.py:24: in <module>\n    from helpers import unittest\nE   ModuleNotFoundError: No module named 'helpers'\n=========================== short test summary info ============================\nERROR test/file_test.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.08s",
+        "summary": "0 passed, 0 failed, 1 errors (0.516s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.499,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n______________________ ERROR collecting test/file_test.py ______________________\nImportError while importing test module '/workspace/test/file_test.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntest/file_test.py:24: in <module>\n    from helpers import unittest\nE   ModuleNotFoundError: No module named 'helpers'\n=========================== short test summary info ============================\nERROR test/file_test.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.08s",
+        "summary": "0 passed, 0 failed, 1 errors (0.499s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "luigi/file.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 3
+    },
+    {
+      "id": "luigi-24",
+      "url": "https://github.com/spotify/luigi/commit/8a4f73296f237fcf8182c342e62c2cb201c717df",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Could not find a version that satisfies the requirement HTTPretty>=0.8.8 (from versions: none)\nERROR: No matching distribution found for HTTPretty>=0.8.8",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 10
+    },
+    {
+      "id": "matplotlib-12",
+      "url": "https://github.com/matplotlib/matplotlib/commit/382be60aec3e6ebbf92f3d5792ba059bf3cfe6cf",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.423,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/lib/matplotlib/tests/conftest.py'.\nlib/matplotlib/__init__.py:88: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.337,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/lib/matplotlib/tests/conftest.py'.\nlib/matplotlib/__init__.py:88: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "lib/matplotlib/axes/_axes.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 6
+    },
+    {
+      "id": "matplotlib-15",
+      "url": "https://github.com/matplotlib/matplotlib/commit/c7df5d2770030fe4588a0fc1ab4449a689554dfc",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.403,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/lib/matplotlib/tests/conftest.py'.\nlib/matplotlib/__init__.py:88: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.337,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/lib/matplotlib/tests/conftest.py'.\nlib/matplotlib/__init__.py:88: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "examples/userdemo/colormap_normalizations.py",
+          "examples/userdemo/colormap_normalizations_symlognorm.py",
+          "lib/matplotlib/colors.py",
+          "tutorials/colors/colormapnorms.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 7
+    },
+    {
+      "id": "matplotlib-25",
+      "url": "https://github.com/matplotlib/matplotlib/commit/184225bc5639fbd2f29c1253602806a8b6462d9f",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.413,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/lib/matplotlib/tests/conftest.py'.\nlib/matplotlib/__init__.py:121: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.341,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/lib/matplotlib/tests/conftest.py'.\nlib/matplotlib/__init__.py:121: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "lib/matplotlib/collections.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 6
+    },
+    {
+      "id": "pandas-120",
+      "url": "https://github.com/pandas-dev/pandas/commit/c5a1f9e2c373ced9ef2f02ab64d11eaa7b4248f2",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Could not find a version that satisfies the requirement odfpy (from versions: none)\nERROR: No matching distribution found for odfpy",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 22
+    },
+    {
+      "id": "pandas-148",
+      "url": "https://github.com/pandas-dev/pandas/commit/95edcf1cbee630e42daca0404c44d8128ea156fb",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Could not find a version that satisfies the requirement odfpy (from versions: none)\nERROR: No matching distribution found for odfpy",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 19
+    },
+    {
+      "id": "pandas-162",
+      "url": "https://github.com/pandas-dev/pandas/commit/640d9e1f5fe8ab64d1f6496b8216c28185e53225",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Could not find a version that satisfies the requirement pyqt (from versions: none)\nERROR: No matching distribution found for pyqt",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 18
+    },
+    {
+      "id": "pandas-34",
+      "url": "https://github.com/pandas-dev/pandas/commit/cf9ec7854ecb80709804178e769425f02ddf8c64",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Could not find a version that satisfies the requirement odfpy (from versions: none)\nERROR: No matching distribution found for odfpy",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 19
+    },
+    {
+      "id": "pandas-44",
+      "url": "https://github.com/pandas-dev/pandas/commit/50817487ce5b1a2c4896495509e2b53e22fa3212",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Could not find a version that satisfies the requirement odfpy (from versions: none)\nERROR: No matching distribution found for odfpy",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 18
+    },
+    {
+      "id": "pandas-53",
+      "url": "https://github.com/pandas-dev/pandas/commit/020dcce17e3bd0983fca5b02556bd431140ab371",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Could not find a version that satisfies the requirement odfpy (from versions: none)\nERROR: No matching distribution found for odfpy",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 18
+    },
+    {
+      "id": "pandas-68",
+      "url": "https://github.com/pandas-dev/pandas/commit/d28db65bdba16e9400a16469ba2707f94ae63483",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Could not find a version that satisfies the requirement odfpy (from versions: none)\nERROR: No matching distribution found for odfpy",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 18
+    },
+    {
+      "id": "pandas-81",
+      "url": "https://github.com/pandas-dev/pandas/commit/339edcdb7ecc6edc6fde1b7d1413dbb746d2bcca",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Could not find a version that satisfies the requirement odfpy (from versions: none)\nERROR: No matching distribution found for odfpy",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 18
+    },
+    {
+      "id": "pandas-88",
+      "url": "https://github.com/pandas-dev/pandas/commit/586bcb16023ae870b0ad7769f6d9077903705486",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Could not find a version that satisfies the requirement odfpy (from versions: none)\nERROR: No matching distribution found for odfpy",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 18
+    },
+    {
+      "id": "scrapy-23",
+      "url": "https://github.com/scrapy/scrapy/commit/f042ad0f39594d59a1a2032e6294ff1890638138",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Could not find a version that satisfies the requirement mitmproxy==0.10.1 (from versions: 0.18.1, 0.18.2, 0.18.3, 1.0.0, 1.0.1, 1.0.2, 2.0.0, 2.0.1, 2.0.2, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 4.0.0, 4.0.1, 4.0.3, 4.0.4, 5.0.0, 5.0.1, 5.1.0, 5.1.1, 5.2, 5.3.0, 6.0.0, 6.0.1, 6.0.2, 7.0.0, 7.0.1, 7.0.2, 7.0.3, 7.0.4, 8.0.0, 8.1.0, 8.1.1, 9.0.0, 9.0.1, 10.0.0, 10.1.0, 10.1.1, 10.1.2, 10.1.3, 10.1.4, 10.1.5, 10.1.6, 10.2.0, 10.2.1, 10.2.2, 10.2.3, 10.2.4, 10.3.0, 10.3.1, 10.4.0, 10.4.1, 10.4.2, 11.0.0, 11.0.1, 11.0.2, 11.1.0, 11.1.2, 11.1.3, 12.0.0, 12.0.1, 12.1.0, 12.1.1, 12.1.2, 12.2.0, 12.2.1, 12.2.2, 12.2.3, 12.3.0, 12.3.1)\nERROR: No matching distribution found for mitmproxy==0.10.1",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 10
+    },
+    {
+      "id": "scrapy-24",
+      "url": "https://github.com/scrapy/scrapy/commit/0f527849f2e8eddaf5d756b061699f2eca522a18",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Could not find a version that satisfies the requirement mitmproxy==0.10.1 (from versions: 0.18.1, 0.18.2, 0.18.3, 1.0.0, 1.0.1, 1.0.2, 2.0.0, 2.0.1, 2.0.2, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 4.0.0, 4.0.1, 4.0.3, 4.0.4, 5.0.0, 5.0.1, 5.1.0, 5.1.1, 5.2, 5.3.0, 6.0.0, 6.0.1, 6.0.2, 7.0.0, 7.0.1, 7.0.2, 7.0.3, 7.0.4, 8.0.0, 8.1.0, 8.1.1, 9.0.0, 9.0.1, 10.0.0, 10.1.0, 10.1.1, 10.1.2, 10.1.3, 10.1.4, 10.1.5, 10.1.6, 10.2.0, 10.2.1, 10.2.2, 10.2.3, 10.2.4, 10.3.0, 10.3.1, 10.4.0, 10.4.1, 10.4.2, 11.0.0, 11.0.1, 11.0.2, 11.1.0, 11.1.2, 11.1.3, 12.0.0, 12.0.1, 12.1.0, 12.1.1, 12.1.2, 12.2.0, 12.2.1, 12.2.2, 12.2.3, 12.3.0, 12.3.1)\nERROR: No matching distribution found for mitmproxy==0.10.1",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 10
+    },
+    {
+      "id": "scrapy-27",
+      "url": "https://github.com/scrapy/scrapy/commit/d164398a27736f75286cc435eca69b06ff7c1c06",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Could not find a version that satisfies the requirement mitmproxy==0.10.1 (from versions: 0.18.1, 0.18.2, 0.18.3, 1.0.0, 1.0.1, 1.0.2, 2.0.0, 2.0.1, 2.0.2, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 4.0.0, 4.0.1, 4.0.3, 4.0.4, 5.0.0, 5.0.1, 5.1.0, 5.1.1, 5.2, 5.3.0, 6.0.0, 6.0.1, 6.0.2, 7.0.0, 7.0.1, 7.0.2, 7.0.3, 7.0.4, 8.0.0, 8.1.0, 8.1.1, 9.0.0, 9.0.1, 10.0.0, 10.1.0, 10.1.1, 10.1.2, 10.1.3, 10.1.4, 10.1.5, 10.1.6, 10.2.0, 10.2.1, 10.2.2, 10.2.3, 10.2.4, 10.3.0, 10.3.1, 10.4.0, 10.4.1, 10.4.2, 11.0.0, 11.0.1, 11.0.2, 11.1.0, 11.1.2, 11.1.3, 12.0.0, 12.0.1, 12.1.0, 12.1.1, 12.1.2, 12.2.0, 12.2.1, 12.2.2, 12.2.3, 12.3.0, 12.3.1)\nERROR: No matching distribution found for mitmproxy==0.10.1",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 10
+    },
+    {
+      "id": "thefuck-26",
+      "url": "https://github.com/nvbn/thefuck/commit/feb3eee2a08f0cba4552373d728509bc90b561ab",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.535,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "==================================== ERRORS ====================================\n_______________ ERROR collecting tests/rules/test_vagrant_up.py ________________\nImportError while importing test module '/workspace/tests/rules/test_vagrant_up.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/rules/test_vagrant_up.py:2: in <module>\n    from thefuck.rules.vagrant_up import match, get_new_command\nthefuck/rules/vagrant_up.py:1: in <module>\n    from thefuck import shells\nthefuck/shells.py:7: in <module>\n    from psutil import Process\nE   ModuleNotFoundError: No module named 'psutil'. Did you mean: 'pkgutil'?\n=========================== short test summary info ============================\nERROR tests/rules/test_vagrant_up.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.08s",
+        "summary": "0 passed, 0 failed, 1 errors (0.535s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.535,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "==================================== ERRORS ====================================\n_______________ ERROR collecting tests/rules/test_vagrant_up.py ________________\nImportError while importing test module '/workspace/tests/rules/test_vagrant_up.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/rules/test_vagrant_up.py:2: in <module>\n    from thefuck.rules.vagrant_up import match, get_new_command\nthefuck/rules/vagrant_up.py:1: in <module>\n    from thefuck import shells\nthefuck/shells.py:7: in <module>\n    from psutil import Process\nE   ModuleNotFoundError: No module named 'psutil'. Did you mean: 'pkgutil'?\n=========================== short test summary info ============================\nERROR tests/rules/test_vagrant_up.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.08s",
+        "summary": "0 passed, 0 failed, 1 errors (0.535s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "thefuck/rules/vagrant_up.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 9
+    },
+    {
+      "id": "thefuck-27",
+      "url": "https://github.com/nvbn/thefuck/commit/1becd92b126a368d6e7d93aa8eea209414ce4aa2",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.546,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "==================================== ERRORS ====================================\n__________________ ERROR collecting tests/rules/test_open.py ___________________\nImportError while importing test module '/workspace/tests/rules/test_open.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/rules/test_open.py:3: in <module>\n    from tests.utils import Command\ntests/utils.py:2: in <module>\n    from thefuck.conf import DEFAULT_PRIORITY\nthefuck/conf.py:2: in <module>\n    from imp import load_source\nE   ModuleNotFoundError: No module named 'imp'\n=========================== short test summary info ============================\nERROR tests/rules/test_open.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.08s",
+        "summary": "0 passed, 0 failed, 1 errors (0.546s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.547,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "==================================== ERRORS ====================================\n__________________ ERROR collecting tests/rules/test_open.py ___________________\nImportError while importing test module '/workspace/tests/rules/test_open.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/rules/test_open.py:3: in <module>\n    from tests.utils import Command\ntests/utils.py:2: in <module>\n    from thefuck.conf import DEFAULT_PRIORITY\nthefuck/conf.py:2: in <module>\n    from imp import load_source\nE   ModuleNotFoundError: No module named 'imp'\n=========================== short test summary info ============================\nERROR tests/rules/test_open.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.08s",
+        "summary": "0 passed, 0 failed, 1 errors (0.547s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "thefuck/rules/open.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 9
+    },
+    {
+      "id": "thefuck-8",
+      "url": "https://github.com/nvbn/thefuck/commit/be48f027847161f907def8987706041c65a1fd58",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.501,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "ImportError while loading conftest '/workspace/tests/conftest.py'.\ntests/conftest.py:3: in <module>\n    from thefuck import shells\nthefuck/shells/__init__.py:6: in <module>\n    from psutil import Process\nE   ModuleNotFoundError: No module named 'psutil'. Did you mean: 'pkgutil'?",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.499,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "ImportError while loading conftest '/workspace/tests/conftest.py'.\ntests/conftest.py:3: in <module>\n    from thefuck import shells\nthefuck/shells/__init__.py:6: in <module>\n    from psutil import Process\nE   ModuleNotFoundError: No module named 'psutil'. Did you mean: 'pkgutil'?",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "thefuck/rules/dnf_no_such_command.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 10
+    },
+    {
+      "id": "youtube-dl-10",
+      "url": "https://github.com/ytdl-org/youtube-dl/commit/d305dd73a3d6927f0a2c63d08662a183fa173833",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.603,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n_____________________ ERROR collecting test/test_utils.py ______________________\nImportError while importing test module '/workspace/test/test_utils.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntest/test_utils.py:18: in <module>\n    from youtube_dl.utils import (\nyoutube_dl/__init__.py:15: in <module>\n    from .options import (\nyoutube_dl/options.py:8: in <module>\n    from .downloader.external import list_external_downloaders\nyoutube_dl/downloader/__init__.py:3: in <module>\n    from .common import FileDownloader\nyoutube_dl/downloader/common.py:9: in <module>\n    from ..utils import (\nyoutube_dl/utils.py:22: in <module>\n    import pipes\nE   ModuleNotFoundError: No module named 'pipes'. Did you mean: 'types'?\n=========================== short test summary info ============================\nERROR test/test_utils.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 warning, 1 error in 0.15s",
+        "summary": "0 passed, 0 failed, 1 errors (0.603s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.588,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n_____________________ ERROR collecting test/test_utils.py ______________________\nImportError while importing test module '/workspace/test/test_utils.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntest/test_utils.py:18: in <module>\n    from youtube_dl.utils import (\nyoutube_dl/__init__.py:15: in <module>\n    from .options import (\nyoutube_dl/options.py:8: in <module>\n    from .downloader.external import list_external_downloaders\nyoutube_dl/downloader/__init__.py:3: in <module>\n    from .common import FileDownloader\nyoutube_dl/downloader/common.py:9: in <module>\n    from ..utils import (\nyoutube_dl/utils.py:22: in <module>\n    import pipes\nE   ModuleNotFoundError: No module named 'pipes'. Did you mean: 'types'?\n=========================== short test summary info ============================\nERROR test/test_utils.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.15s",
+        "summary": "0 passed, 0 failed, 1 errors (0.588s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "youtube_dl/utils.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 4
+    },
+    {
+      "id": "youtube-dl-21",
+      "url": "https://github.com/ytdl-org/youtube-dl/commit/4b5de77bdb7765df4797bf068592926285ba709a",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.666,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n_____________________ ERROR collecting test/test_utils.py ______________________\nImportError while importing test module '/workspace/test/test_utils.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntest/test_utils.py:18: in <module>\n    from youtube_dl.utils import (\nyoutube_dl/__init__.py:15: in <module>\n    from .options import (\nyoutube_dl/options.py:8: in <module>\n    from .downloader.external import list_external_downloaders\nyoutube_dl/downloader/__init__.py:3: in <module>\n    from .common import FileDownloader\nyoutube_dl/downloader/common.py:10: in <module>\n    from ..utils import (\nyoutube_dl/utils.py:24: in <module>\n    import pipes\nE   ModuleNotFoundError: No module named 'pipes'. Did you mean: 'types'?\n=========================== short test summary info ============================\nERROR test/test_utils.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.21s",
+        "summary": "0 passed, 0 failed, 1 errors (0.666s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.624,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n_____________________ ERROR collecting test/test_utils.py ______________________\nImportError while importing test module '/workspace/test/test_utils.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntest/test_utils.py:18: in <module>\n    from youtube_dl.utils import (\nyoutube_dl/__init__.py:15: in <module>\n    from .options import (\nyoutube_dl/options.py:8: in <module>\n    from .downloader.external import list_external_downloaders\nyoutube_dl/downloader/__init__.py:3: in <module>\n    from .common import FileDownloader\nyoutube_dl/downloader/common.py:10: in <module>\n    from ..utils import (\nyoutube_dl/utils.py:24: in <module>\n    import pipes\nE   ModuleNotFoundError: No module named 'pipes'. Did you mean: 'types'?\n=========================== short test summary info ============================\nERROR test/test_utils.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.19s",
+        "summary": "0 passed, 0 failed, 1 errors (0.624s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "youtube_dl/utils.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 5
+    },
+    {
+      "id": "youtube-dl-42",
+      "url": "https://github.com/ytdl-org/youtube-dl/commit/5aafe895fce2a7be9595cb2e56b7bd73a748e6b6",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.547,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n_____________________ ERROR collecting test/test_utils.py ______________________\nImportError while importing test module '/workspace/test/test_utils.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntest/test_utils.py:15: in <module>\n    from youtube_dl.utils import (\nyoutube_dl/__init__.py:58: in <module>\n    from .utils import (\nyoutube_dl/utils.py:14: in <module>\n    import pipes\nE   ModuleNotFoundError: No module named 'pipes'. Did you mean: 'types'?\n=========================== short test summary info ============================\nERROR test/test_utils.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 warning, 1 error in 0.11s",
+        "summary": "0 passed, 0 failed, 1 errors (0.547s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.533,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n_____________________ ERROR collecting test/test_utils.py ______________________\nImportError while importing test module '/workspace/test/test_utils.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntest/test_utils.py:15: in <module>\n    from youtube_dl.utils import (\nyoutube_dl/__init__.py:58: in <module>\n    from .utils import (\nyoutube_dl/utils.py:14: in <module>\n    import pipes\nE   ModuleNotFoundError: No module named 'pipes'. Did you mean: 'types'?\n=========================== short test summary info ============================\nERROR test/test_utils.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.10s",
+        "summary": "0 passed, 0 failed, 1 errors (0.533s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "youtube_dl/extractor/clipsyndicate.py",
+          "youtube_dl/extractor/metacritic.py",
+          "youtube_dl/extractor/mtv.py",
+          "youtube_dl/utils.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 4
+    }
+  ]
+}

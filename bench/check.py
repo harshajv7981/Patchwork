@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Replay bench cases through the current Docker sandbox and score them.
 
-  check.py [--only CASE_ID ...] [--dep-timeout SECONDS]
+  check.py [--set history|swt_lite|bugsinpy] [--only CASE_ID ...] [--dep-timeout SECONDS]
 
-For each case in bench/cases/history: fetch the repo at its base commit, apply the test patch
+For each case in bench/cases/<set>: fetch the repo at its base commit, apply the test patch
 and run the test files (they must FAIL), then apply the fix patch and run them again (they
-must PASS). Writes bench/results/history-<UTC time>.json and prints a summary.
+must PASS). Writes bench/results/<set>-<UTC time>.json and prints a summary.
 
-Verdicts: reproduced, test_passes_before, fails_after_fix, setup_error, no_tests,
+Verdicts: reproduced, test_passes_before, errors_before, fails_after_fix, setup_error, no_tests,
 apply_failed, unsupported (no pytest-named test file).
 Needs: git, docker, built patchwork-sandbox images. Run with the Patchwork venv's python.
 """
@@ -35,6 +35,8 @@ def verdict(before: dict, after: dict | None) -> str:
         return "no_tests"
     if before.get("passed"):
         return "test_passes_before"
+    if not before["tests"].get("failed_count"):  # import/collection errors only: the test never ran
+        return "errors_before"
     if after is None or after.get("setup_error"):
         return "setup_error"
     return "reproduced" if after.get("passed") else "fails_after_fix"
@@ -79,18 +81,20 @@ def run_case(case: dict, dep_timeout: int) -> dict:
             changed = [l[6:] for l in case["fix_patch"].splitlines() if l.startswith("+++ b/") and l.endswith(".py")]
             after = sandbox(repo, case["test_files"], changed, dep_timeout)
         return {**result, "verdict": verdict(before, after), "python": before.get("python"),
-                "before": before.get("tests"), "after": (after or {}).get("tests")}
+                "before": before.get("tests"), "after": (after or {}).get("tests"),
+                "syntax_after": (after or {}).get("syntax")}  # a failed syntax check also fails the case
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--set", default="history")
     p.add_argument("--only", nargs="*", default=[])
     p.add_argument("--dep-timeout", type=int, default=300)
     args = p.parse_args()
 
-    cases = [json.loads(f.read_text()) for f in sorted((BENCH / "cases" / "history").glob("*.json"))]
+    cases = [json.loads(f.read_text()) for f in sorted((BENCH / "cases" / args.set).glob("*.json"))]
     cases = [c for c in cases if not args.only or c["id"] in args.only]
     results = []
     for case in cases:
@@ -106,7 +110,7 @@ def main() -> int:
     summary = {"reproduced": counts.get("reproduced", 0), "total": len(results), "verdicts": counts,
                "minutes": round(sum(r["seconds"] for r in results) / 60, 1)}
     print(json.dumps(summary))
-    out = BENCH / "results" / f"history-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
+    out = BENCH / "results" / f"{args.set}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps({"summary": summary, "cases": results}, indent=2) + "\n")
     print(f"wrote {out.relative_to(BENCH.parent)}")

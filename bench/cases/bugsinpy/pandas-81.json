@@ -1,0 +1,11 @@
+{
+  "id": "pandas-81",
+  "repo": "pandas-dev/pandas",
+  "url": "https://github.com/pandas-dev/pandas/commit/339edcdb7ecc6edc6fde1b7d1413dbb746d2bcca",
+  "base_sha": "b5298572269504d461dd4798172b5f1c2f6b5cc1",
+  "test_patch": "diff --git a/pandas/tests/arrays/test_integer.py b/pandas/tests/arrays/test_integer.py\nindex 9cb1e4176df96..96e676018a0d6 100644\n--- a/pandas/tests/arrays/test_integer.py\n+++ b/pandas/tests/arrays/test_integer.py\n@@ -680,6 +680,13 @@ def test_astype_str(self):\n         tm.assert_numpy_array_equal(a.astype(str), expected)\n         tm.assert_numpy_array_equal(a.astype(\"str\"), expected)\n \n+    def test_astype_boolean(self):\n+        # https://github.com/pandas-dev/pandas/issues/31102\n+        a = pd.array([1, 0, -1, 2, None], dtype=\"Int64\")\n+        result = a.astype(\"boolean\")\n+        expected = pd.array([True, False, True, True, None], dtype=\"boolean\")\n+        tm.assert_extension_array_equal(result, expected)\n+\n \n def test_frame_repr(data_missing):\n \n",
+  "fix_patch": "diff --git a/pandas/core/arrays/integer.py b/pandas/core/arrays/integer.py\nindex 67036761b..022e6a732 100644\n--- a/pandas/core/arrays/integer.py\n+++ b/pandas/core/arrays/integer.py\n@@ -19,6 +19,7 @@ from pandas.core.dtypes.common import (\n     is_list_like,\n     is_object_dtype,\n     is_scalar,\n+    pandas_dtype,\n )\n from pandas.core.dtypes.dtypes import register_extension_dtype\n from pandas.core.dtypes.missing import isna\n@@ -440,11 +441,17 @@ class IntegerArray(BaseMaskedArray):\n             if incompatible type with an IntegerDtype, equivalent of same_kind\n             casting\n         \"\"\"\n+        from pandas.core.arrays.boolean import BooleanArray, BooleanDtype\n+\n+        dtype = pandas_dtype(dtype)\n \n         # if we are astyping to an existing IntegerDtype we can fastpath\n         if isinstance(dtype, _IntegerDtype):\n             result = self._data.astype(dtype.numpy_dtype, copy=False)\n             return type(self)(result, mask=self._mask, copy=False)\n+        elif isinstance(dtype, BooleanDtype):\n+            result = self._data.astype(\"bool\", copy=False)\n+            return BooleanArray(result, mask=self._mask, copy=False)\n \n         # coerce\n         if is_float_dtype(dtype):\n",
+  "test_files": [
+    "pandas/tests/arrays/test_integer.py"
+  ]
+}

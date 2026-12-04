@@ -1,0 +1,11 @@
+{
+  "id": "keras-38",
+  "repo": "keras-team/keras",
+  "url": "https://github.com/keras-team/keras/commit/64f80d6077edd5f277a1181df94bf4510ea0517a",
+  "base_sha": "53ec990d54130dd0a457dd235c93d39de32d571d",
+  "test_patch": "diff --git a/tests/keras/layers/recurrent_test.py b/tests/keras/layers/recurrent_test.py\nindex 820935b7c55b..4fd407ff9deb 100644\n--- a/tests/keras/layers/recurrent_test.py\n+++ b/tests/keras/layers/recurrent_test.py\n@@ -517,6 +517,9 @@ def __init__(self, units, **kwargs):\n             super(MinimalRNNCell, self).__init__(**kwargs)\n \n         def build(self, input_shape):\n+            # no time axis in the input shape passed to RNN cells\n+            assert len(input_shape) == 2\n+\n             self.kernel = self.add_weight(shape=(input_shape[-1], self.units),\n                                           initializer='uniform',\n                                           name='kernel')\n",
+  "fix_patch": "diff --git a/keras/layers/recurrent.py b/keras/layers/recurrent.py\nindex 59046d78..89983d8e 100644\n--- a/keras/layers/recurrent.py\n+++ b/keras/layers/recurrent.py\n@@ -106,7 +106,7 @@ class StackedRNNCells(Layer):\n                 output_dim = cell.state_size[0]\n             else:\n                 output_dim = cell.state_size\n-            input_shape = (input_shape[0], input_shape[1], output_dim)\n+            input_shape = (input_shape[0], output_dim)\n         self.built = True\n \n     def get_config(self):\n",
+  "test_files": [
+    "tests/keras/layers/recurrent_test.py"
+  ]
+}

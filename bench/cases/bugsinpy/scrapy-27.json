@@ -1,0 +1,11 @@
+{
+  "id": "scrapy-27",
+  "repo": "scrapy/scrapy",
+  "url": "https://github.com/scrapy/scrapy/commit/d164398a27736f75286cc435eca69b06ff7c1c06",
+  "base_sha": "280eab241680c93a763a3ef3a9ccd0c257259ca0",
+  "test_patch": "diff --git a/tests/test_downloadermiddleware_redirect.py b/tests/test_downloadermiddleware_redirect.py\nindex 9b00caa519b..b3db7c42b78 100644\n--- a/tests/test_downloadermiddleware_redirect.py\n+++ b/tests/test_downloadermiddleware_redirect.py\n@@ -139,6 +139,17 @@ def test_spider_handling(self):\n         r = self.mw.process_response(req, rsp, smartspider)\n         self.assertIs(r, rsp)\n \n+    def test_request_meta_handling(self):\n+        url = 'http://www.example.com/301'\n+        url2 = 'http://www.example.com/redirected'\n+        def _test_passthrough(req):\n+            rsp = Response(url, headers={'Location': url2}, status=301, request=req)\n+            r = self.mw.process_response(req, rsp, self.spider)\n+            self.assertIs(r, rsp)\n+        _test_passthrough(Request(url, meta={'handle_httpstatus_list':\n+                                                           [404, 301, 302]}))\n+        _test_passthrough(Request(url, meta={'handle_httpstatus_all': True}))\n+\n \n class MetaRefreshMiddlewareTest(unittest.TestCase):\n \n",
+  "fix_patch": "diff --git a/scrapy/downloadermiddlewares/redirect.py b/scrapy/downloadermiddlewares/redirect.py\nindex 363e56cb..3cf8d2be 100644\n--- a/scrapy/downloadermiddlewares/redirect.py\n+++ b/scrapy/downloadermiddlewares/redirect.py\n@@ -55,7 +55,9 @@ class RedirectMiddleware(BaseRedirectMiddleware):\n \n     def process_response(self, request, response, spider):\n         if (request.meta.get('dont_redirect', False) or\n-               response.status in getattr(spider, 'handle_httpstatus_list', [])):\n+               response.status in getattr(spider, 'handle_httpstatus_list', []) or\n+               response.status in request.meta.get('handle_httpstatus_list', []) or\n+               request.meta.get('handle_httpstatus_all', False)):\n             return response\n \n         if request.method == 'HEAD':\n",
+  "test_files": [
+    "tests/test_downloadermiddleware_redirect.py"
+  ]
+}
