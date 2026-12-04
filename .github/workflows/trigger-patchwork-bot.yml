@@ -1,0 +1,31 @@
+# Fallback daily trigger for the private patchwork-bot-runner repo, whose own `schedule`
+# never fires (found 2026-12-03). Runs after the runner's 04:30 UTC slot and starts the
+# bot only if the runner's schedule didn't already run today, so there's never a double run.
+#
+# Needs repo secret RUNNER_DISPATCH_TOKEN: a fine-grained token with access to
+# patchwork-bot-runner only, permission "Actions: Read and write". Logs here are public,
+# so this job only starts the runner; the bot's output stays in the private repo.
+name: trigger-patchwork-bot
+
+on:
+  schedule:
+    - cron: "17 5 * * *"  # 05:17 UTC = 10:47 IST
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.RUNNER_DISPATCH_TOKEN }}
+      RUNNER: ${{ github.repository_owner }}/patchwork-bot-runner
+    steps:
+      - run: |
+          test -n "$GH_TOKEN" || { echo "::error::RUNNER_DISPATCH_TOKEN secret is not set"; exit 1; }
+          today=$(date -u +%F)
+          fired=$(gh run list -R "$RUNNER" -w patchwork-bot.yml --event schedule --created ">=$today" --json databaseId --jq length)
+          if [ "$fired" -gt 0 ]; then echo "The runner's own schedule already ran today; nothing to do."; exit 0; fi
+          gh workflow run patchwork-bot.yml -R "$RUNNER" -f command=run
+          echo "Started today's patchwork-bot run."
