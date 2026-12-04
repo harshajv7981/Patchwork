@@ -164,6 +164,23 @@ class OutboxTests(unittest.TestCase):
                 self.assertLessEqual(max(map(days.count, days), default=0), policy.DAILY_NEW_SUBMISSIONS)
                 repos = [i["repo"] for i in items]  # nothing closes here, so one item per repo ever
                 self.assertEqual(len(repos), len(set(repos)), f"run {run}: two open items in a repo")
+    def test_rolled_back_log_never_writes_twice(self):
+        # The runner's state commit can fail to push, so the next run starts from an older log.
+        rng = random.Random(5)
+        for run in range(500):
+            with tempfile.TemporaryDirectory() as d:
+                path, gh, now = Path(d) / "events.jsonl", FakeGitHub(), NOW
+                for _ in range(10):
+                    fp = f"fp{rng.randint(0, 3)}"
+                    outbox.submit(path, events.load(path), gh, op=rng.choice(outbox.OPS), repo=f"o/{fp}",
+                                  fp=fp, title="t", body="b", now=now)
+                    if rng.random() < 0.4:
+                        lines = path.read_text().splitlines(keepends=True)
+                        path.write_text("".join(lines[: rng.randint(0, len(lines))]))
+                    now += timedelta(days=4)
+                markers = [body.rsplit("\n\n", 1)[1].strip() for _, body, _ in gh.objects]
+                self.assertEqual(len(markers), len(set(markers)), f"run {run}: duplicate write after rollback")
+
 
 def _plain(gh):
     plain = FakeGitHub()
