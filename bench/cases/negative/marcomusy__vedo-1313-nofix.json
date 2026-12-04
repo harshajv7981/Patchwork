@@ -1,0 +1,12 @@
+{
+  "id": "marcomusy__vedo-1313-nofix",
+  "repo": "marcomusy/vedo",
+  "pr": 1313,
+  "url": "https://github.com/marcomusy/vedo/pull/1313",
+  "base_sha": "327d9481e504ad9446a307f6a09b5d3e807c206b",
+  "test_files": [
+    "tests/common/test_utils.py"
+  ],
+  "test_patch": "diff --git a/tests/common/test_utils.py b/tests/common/test_utils.py\nindex 835ab0d3..2e70b389 100644\n--- a/tests/common/test_utils.py\n+++ b/tests/common/test_utils.py\n@@ -3,7 +3,7 @@\n import numpy as np\n import pytest\n \n-from vedo.utils import make3d\n+from vedo.utils import line_line_distance, make3d, segment_segment_distance\n \n \n @pytest.mark.parametrize(\n@@ -32,3 +32,23 @@\n def test_make3d(input_values, expected) -> None:\n     result = make3d(input_values)\n     assert np.array_equal(result, expected)\n+\n+\n+def test_line_line_distance() -> None:\n+    d, pt1, pt2, t1, t2 = line_line_distance([0, 0, 0], [1, 0, 0], [0, 5, 1], [0, 6, 1])\n+    assert np.isclose(d, 1.0)\n+    assert np.allclose(pt1, [0, 0, 0])\n+    assert np.allclose(pt2, [0, 0, 1])\n+    assert np.isclose(t1, 0.0)\n+    assert np.isclose(t2, -5.0)\n+\n+\n+def test_segment_segment_distance() -> None:\n+    d, pt1, pt2, t1, t2 = segment_segment_distance(\n+        [0, 0, 0], [1, 0, 0], [0.5, -1, 1], [0.5, 1, 1]\n+    )\n+    assert np.isclose(d, 1.0)\n+    assert np.allclose(pt1, [0.5, 0, 0])\n+    assert np.allclose(pt2, [0.5, 0, 1])\n+    assert np.isclose(t1, 0.5)\n+    assert np.isclose(t2, 0.5)\n",
+  "fix_patch": ""
+}

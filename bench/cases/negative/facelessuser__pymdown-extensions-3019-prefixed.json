@@ -1,0 +1,12 @@
+{
+  "id": "facelessuser__pymdown-extensions-3019-prefixed",
+  "repo": "facelessuser/pymdown-extensions",
+  "pr": 3019,
+  "url": "https://github.com/facelessuser/pymdown-extensions/pull/3019",
+  "base_sha": "a54808b6060d20416c3e67e9a0ec6ea00ddb6742",
+  "test_files": [
+    "tests/test_extensions/test_progressbar.py"
+  ],
+  "test_patch": "diff --git a/tests/test_extensions/test_progressbar.py b/tests/test_extensions/test_progressbar.py\nnew file mode 100644\nindex 000000000..25a2ab64e\n--- /dev/null\n+++ b/tests/test_extensions/test_progressbar.py\n@@ -0,0 +1,18 @@\n+\"\"\"Test cases for ProgressBar.\"\"\"\n+from .. import util\n+\n+\n+class TestProgressBar(util.MdCase):\n+    \"\"\"Tests for ProgressBar.\"\"\"\n+\n+    extension = [\n+        'pymdownx.progressbar'\n+    ]\n+\n+    def test_non_decimal_separator_after_100(self):\n+        \"\"\"Test that `100` followed by a non-dot separator is not treated as a decimal.\"\"\"\n+\n+        self.check_markdown(\n+            '[=100,0%]',\n+            '<p>[=100,0%]</p>'\n+        )\ndiff --git a/docs/src/markdown/about/changelog.md b/docs/src/markdown/about/changelog.md\nindex e2b287109..701148ff0 100644\n--- a/docs/src/markdown/about/changelog.md\n+++ b/docs/src/markdown/about/changelog.md\n@@ -17,6 +17,7 @@ icon: lucide/scroll-text\n -   **FIX**: Details, Admonitions, SaneHeaders: Improve performance of header patterns.\n -   **FIX**: Blocks.HTML: Improve performance of HTML patterns.\n -   **FIX**: MagicLink: Fix URLs with balanced parentheses losing their closing parenthesis.\n+-   **FIX**: ProgressBar: Fix crash on malformed `100` percent values like `[=100,0%]`.\n \n ## 12.3\n \ndiff --git a/pymdownx/progressbar.py b/pymdownx/progressbar.py\nindex 01f959596..8f768db51 100644\n--- a/pymdownx/progressbar.py\n+++ b/pymdownx/progressbar.py\n@@ -115,7 +115,7 @@\n RE_PROGRESS = r'''(?x)\n \\[={1,}\\s*                                                          # Opening\n (?:\n-  (?P<percent>100(?:.0+)?|[1-9]?[0-9](?:\\.\\d+)?)% |                 # Percent\n+  (?P<percent>100(?:\\.0+)?|[1-9]?[0-9](?:\\.\\d+)?)% |                # Percent\n   (?:(?P<frac_num>\\d+(?:\\.\\d+)?)\\s*/\\s*(?P<frac_den>\\d+(?:\\.\\d+)?)) # Fraction\n )\n (?P<title>\\s+(?P<quote>['\"]).*?(?P=quote))?\\s*                      # Title\n",
+  "fix_patch": ""
+}

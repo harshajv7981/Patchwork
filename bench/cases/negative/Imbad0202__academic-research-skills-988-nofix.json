@@ -1,0 +1,12 @@
+{
+  "id": "Imbad0202__academic-research-skills-988-nofix",
+  "repo": "Imbad0202/academic-research-skills",
+  "pr": 988,
+  "url": "https://github.com/Imbad0202/academic-research-skills/pull/988",
+  "base_sha": "cfd081d8f309ec65254d9f9f04c845ee78b1ec1d",
+  "test_files": [
+    "scripts/adapters/tests/test_obsidian.py"
+  ],
+  "test_patch": "diff --git a/scripts/adapters/tests/test_obsidian.py b/scripts/adapters/tests/test_obsidian.py\nindex a76633b11..ef18b5d94 100644\n--- a/scripts/adapters/tests/test_obsidian.py\n+++ b/scripts/adapters/tests/test_obsidian.py\n@@ -149,6 +149,23 @@ def test_year_leading_4_digit_string_accepted(tmp_path, load_yaml):\n     assert passport[\"literature_corpus\"][0][\"year\"] == 2024\n \n \n+def test_year_unquoted_iso_date_accepted(tmp_path, load_yaml):\n+    \"\"\"Convention A: unquoted year: 2024-01-15 is loaded by YAML as a date; year extracted as 2024.\"\"\"\n+    vault = tmp_path / \"v\"\n+    vault.mkdir()\n+    (vault / \"date_year.md\").write_text(\n+        \"---\\ncitekey: date2024\\ntitle: T\\nauthors:\\n  - family: Smith\\nyear: 2024-01-15\\n---\\n\",\n+        encoding=\"utf-8\",\n+    )\n+    p = tmp_path / \"p.yaml\"\n+    r = tmp_path / \"r.yaml\"\n+    res = _run(\"--input\", str(vault), \"--passport\", str(p), \"--rejection-log\", str(r))\n+    assert res.returncode == 0\n+    passport = load_yaml(p)\n+    assert len(passport[\"literature_corpus\"]) == 1\n+    assert passport[\"literature_corpus\"][0][\"year\"] == 2024\n+\n+\n def test_year_unparseable_is_rejected(tmp_path, load_yaml):\n     \"\"\"Convention A: year='not-a-year' (non-numeric string) must be rejected with year_unparseable.\"\"\"\n     vault = tmp_path / \"v\"\n",
+  "fix_patch": ""
+}

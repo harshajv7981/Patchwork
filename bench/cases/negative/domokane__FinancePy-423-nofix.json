@@ -1,0 +1,12 @@
+{
+  "id": "domokane__FinancePy-423-nofix",
+  "repo": "domokane/FinancePy",
+  "pr": 423,
+  "url": "https://github.com/FinancePy-Org/FinancePy/pull/423",
+  "base_sha": "0a2ab9aadf7af664f2312d9c18521b3b73e9897d",
+  "test_files": [
+    "tests/unit/test_FinDiscountCurve.py"
+  ],
+  "test_patch": "diff --git a/tests/unit/test_FinDiscountCurve.py b/tests/unit/test_FinDiscountCurve.py\nnew file mode 100644\nindex 000000000..d197219db\n--- /dev/null\n+++ b/tests/unit/test_FinDiscountCurve.py\n@@ -0,0 +1,26 @@\n+# Copyright (C) 2018, 2019, 2020 Dominic O'Kane\n+\n+import numpy as np\n+\n+from financepy.market.curves.discount_curve import DiscountCurve\n+from financepy.utils.date import Date\n+\n+########################################################################################\n+\n+\n+def test_bump_bucket():\n+\n+    value_dt = Date(1, 1, 2020)\n+    dates = [value_dt.add_years(1), value_dt.add_years(5), value_dt.add_years(10)]\n+    dfs = [0.97, 0.85, 0.70]\n+    bump = 0.0001\n+\n+    curve = DiscountCurve(value_dt, dates, dfs)\n+    bumped = curve.bump_bucket(2.0, 4.0, bump)\n+\n+    # Before the bucket the curve is unchanged\n+    assert np.isclose(bumped.df(dates[0]), 0.97, rtol=1e-12)\n+\n+    # After the bucket the forward has been shifted only over [2, 4] years\n+    assert np.isclose(bumped.df(dates[1]), 0.85 * np.exp(-bump * 2.0), rtol=1e-12)\n+    assert np.isclose(bumped.df(dates[2]), 0.70 * np.exp(-bump * 2.0), rtol=1e-12)\n",
+  "fix_patch": ""
+}

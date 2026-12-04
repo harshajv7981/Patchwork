@@ -1,0 +1,12 @@
+{
+  "id": "domokane__FinancePy-428-nofix",
+  "repo": "domokane/FinancePy",
+  "pr": 428,
+  "url": "https://github.com/FinancePy-Org/FinancePy/pull/428",
+  "base_sha": "dd9b9de194ba301362f900507213434a48bb408b",
+  "test_files": [
+    "tests/unit/test_FinCalendar.py"
+  ],
+  "test_patch": "diff --git a/tests/unit/test_FinCalendar.py b/tests/unit/test_FinCalendar.py\nindex 9df324f04..fc335608d 100644\n--- a/tests/unit/test_FinCalendar.py\n+++ b/tests/unit/test_FinCalendar.py\n@@ -255,6 +255,14 @@ def test_modified_following_does_not_cross_month():\n     assert adjusted == Date(30, 7, 2021)\n \n \n+def test_weekend_add_business_days_from_weekend_start():\n+    cal = Calendar(CalendarTypes.WEEKEND)\n+\n+    assert cal.add_business_days(Date(24, 10, 2026), 5) == Date(30, 10, 2026)  # Sat\n+    assert cal.add_business_days(Date(25, 10, 2026), 5) == Date(30, 10, 2026)  # Sun\n+    assert cal.add_business_days(Date(24, 10, 2026), -5) == Date(19, 10, 2026)\n+\n+\n @pytest.mark.parametrize(\"cal_type\", list(CalendarTypes))\n def test_add_zero_business_days_returns_same_date(cal_type):\n     cal = Calendar(cal_type)\n",
+  "fix_patch": ""
+}

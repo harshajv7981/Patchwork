@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Turn the bot's merged PRs into bench cases (SWE-bench style, public data only).
 
-  build_history.py            # writes bench/cases/history/<owner>__<repo>-<n>.json
+  build_history.py            # writes bench/cases/history/<owner>__<repo>-<n>.json, then negative/
+  build_history.py negative   # rebuilds only bench/cases/negative/ from the history files
 
 Each case holds the repo, the PR's base commit, the PR diff split into a test patch and a
 fix patch, and the test files to run. check.py replays them: the test patch alone must fail,
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent / "cases" / "history"
@@ -78,14 +80,31 @@ def build(ref: str) -> dict:
     }
 
 
-def main() -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
-    for ref in PRS:
-        case = build(ref)
-        note = "" if case["test_files"] else "  (no pytest-named test file: check.py will skip it)"
-        (OUT / f"{case['id']}.json").write_text(json.dumps(case, indent=2) + "\n")
-        print(f"{case['id']}: {len(case['test_files'])} test file(s){note}")
+def negatives(cases: list[dict]) -> list[dict]:
+    """Two look-alikes per history case that must never count as proven: the fix already
+    applied (no bug to find) and the fix left out (nothing makes the test pass)."""
+    out = []
+    for c in cases:
+        out.append({**c, "id": f"{c['id']}-prefixed", "test_patch": c["test_patch"] + c["fix_patch"], "fix_patch": ""})
+        out.append({**c, "id": f"{c['id']}-nofix", "fix_patch": ""})
+    return out
+
+
+def main(args: list[str]) -> None:
+    """No args: rebuild history from GitHub, then the negatives. `negative`: negatives only."""
+    if "negative" not in args:
+        OUT.mkdir(parents=True, exist_ok=True)
+        for ref in PRS:
+            case = build(ref)
+            note = "" if case["test_files"] else "  (no pytest-named test file: check.py will skip it)"
+            (OUT / f"{case['id']}.json").write_text(json.dumps(case, indent=2) + "\n")
+            print(f"{case['id']}: {len(case['test_files'])} test file(s){note}")
+    neg = OUT.parent / "negative"
+    neg.mkdir(exist_ok=True)
+    for case in negatives([json.loads(f.read_text()) for f in sorted(OUT.glob("*.json"))]):
+        (neg / f"{case['id']}.json").write_text(json.dumps(case, indent=2) + "\n")
+    print(f"negative: {len(list(neg.glob('*.json')))} cases")
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

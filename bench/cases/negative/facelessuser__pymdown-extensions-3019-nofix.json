@@ -1,0 +1,12 @@
+{
+  "id": "facelessuser__pymdown-extensions-3019-nofix",
+  "repo": "facelessuser/pymdown-extensions",
+  "pr": 3019,
+  "url": "https://github.com/facelessuser/pymdown-extensions/pull/3019",
+  "base_sha": "a54808b6060d20416c3e67e9a0ec6ea00ddb6742",
+  "test_files": [
+    "tests/test_extensions/test_progressbar.py"
+  ],
+  "test_patch": "diff --git a/tests/test_extensions/test_progressbar.py b/tests/test_extensions/test_progressbar.py\nnew file mode 100644\nindex 000000000..25a2ab64e\n--- /dev/null\n+++ b/tests/test_extensions/test_progressbar.py\n@@ -0,0 +1,18 @@\n+\"\"\"Test cases for ProgressBar.\"\"\"\n+from .. import util\n+\n+\n+class TestProgressBar(util.MdCase):\n+    \"\"\"Tests for ProgressBar.\"\"\"\n+\n+    extension = [\n+        'pymdownx.progressbar'\n+    ]\n+\n+    def test_non_decimal_separator_after_100(self):\n+        \"\"\"Test that `100` followed by a non-dot separator is not treated as a decimal.\"\"\"\n+\n+        self.check_markdown(\n+            '[=100,0%]',\n+            '<p>[=100,0%]</p>'\n+        )\n",
+  "fix_patch": ""
+}

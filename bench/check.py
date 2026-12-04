@@ -7,7 +7,8 @@ For each case in bench/cases/<set>: fetch the repo at its base commit, apply the
 and run the test files (they must FAIL), then apply the fix patch and run them again (they
 must PASS). Writes bench/results/<set>-<UTC time>.json and prints a summary.
 
-Verdicts: reproduced, test_passes_before, errors_before, fails_after_fix, setup_error, no_tests,
+Exit 1 when a case the last committed result reproduced no longer does, or when a negative
+case is "proven". Verdicts: reproduced, test_passes_before, errors_before, fails_after_fix, setup_error, no_tests,
 apply_failed, unsupported (no pytest-named test file).
 Needs: git, docker, built patchwork-sandbox images. Run with the Patchwork venv's python.
 """
@@ -75,8 +76,8 @@ def run_case(case: dict, dep_timeout: int) -> dict:
         before = sandbox(repo, case["test_files"], [], dep_timeout)
         after = None
         if not before.get("setup_error") and not before.get("passed"):
-            applied = git(repo, "apply", "-", stdin=case["fix_patch"])
-            if applied.returncode:
+            applied = git(repo, "apply", "-", stdin=case["fix_patch"]) if case["fix_patch"] else None
+            if applied and applied.returncode:
                 return {**result, "verdict": "apply_failed", "reason": "fix patch: " + applied.stderr[-300:]}
             changed = [l[6:] for l in case["fix_patch"].splitlines() if l.startswith("+++ b/") and l.endswith(".py")]
             after = sandbox(repo, case["test_files"], changed, dep_timeout)
@@ -85,6 +86,30 @@ def run_case(case: dict, dep_timeout: int) -> dict:
                 "syntax_after": (after or {}).get("syntax")}  # a failed syntax check also fails the case
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+RAN = {"reproduced", "test_passes_before", "fails_after_fix"}  # the environment built and the test ran
+
+
+def summarize(results: list[dict]) -> dict:
+    """The plan's metrics: env build success, fail-to-pass rate, wall time per proven case."""
+    counts: dict[str, int] = {}
+    for r in results:
+        counts[r["verdict"]] = counts.get(r["verdict"], 0) + 1
+    minutes = sum(r["seconds"] for r in results) / 60
+    proven = counts.get("reproduced", 0)
+    return {"reproduced": proven, "total": len(results), "verdicts": counts,
+            "env_ok": sum(counts.get(v, 0) for v in RAN), "minutes": round(minutes, 1),
+            "minutes_per_reproduced": round(minutes / proven, 1) if proven else None}
+
+
+def regressions(results: list[dict], baseline: list[dict], name: str) -> list[str]:
+    """Cases the last committed run reproduced and this one didn't; on the negative set,
+    any reproduced case at all (a false proof)."""
+    if name == "negative":
+        return [f"{r['id']}: false proof" for r in results if r["verdict"] == "reproduced"]
+    was = {c["id"] for c in baseline if c["verdict"] == "reproduced"}
+    return [f"{r['id']}: {r['verdict']} (was reproduced)" for r in results if r["id"] in was and r["verdict"] != "reproduced"]
 
 
 def main() -> int:
@@ -104,16 +129,19 @@ def main() -> int:
         print(f"{r['verdict']:<20} {r['seconds']:>4}s  {r['id']}", flush=True)
         results.append(r)
 
-    counts: dict[str, int] = {}
-    for r in results:
-        counts[r["verdict"]] = counts.get(r["verdict"], 0) + 1
-    summary = {"reproduced": counts.get("reproduced", 0), "total": len(results), "verdicts": counts,
-               "minutes": round(sum(r["seconds"] for r in results) / 60, 1)}
+    summary = summarize(results)
     print(json.dumps(summary))
+    baseline = sorted((BENCH / "results").glob(f"{args.set}-*.json"))
     out = BENCH / "results" / f"{args.set}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps({"summary": summary, "cases": results}, indent=2) + "\n")
     print(f"wrote {out.relative_to(BENCH.parent)}")
+    if args.only:  # a partial run is not comparable with the baseline
+        return 0
+    bad = regressions(results, json.loads(baseline[-1].read_text())["cases"] if baseline else [], args.set)
+    for line in bad:
+        print(f"REGRESSION {line}")
+    return 1 if bad else 0
     return 0
 
 

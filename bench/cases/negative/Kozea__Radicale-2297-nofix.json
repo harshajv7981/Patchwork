@@ -1,0 +1,12 @@
+{
+  "id": "Kozea__Radicale-2297-nofix",
+  "repo": "Kozea/Radicale",
+  "pr": 2297,
+  "url": "https://github.com/Kozea/Radicale/pull/2297",
+  "base_sha": "77fc0aabfb7de19d72cc189b727a20b4b33879b1",
+  "test_files": [
+    "radicale/tests/test_base.py"
+  ],
+  "test_patch": "diff --git a/radicale/tests/test_base.py b/radicale/tests/test_base.py\nindex 18889811c..1a7a7c7e4 100644\n--- a/radicale/tests/test_base.py\n+++ b/radicale/tests/test_base.py\n@@ -2334,6 +2334,27 @@ def test_time_range_filter_events_valarm(self) -> None:\n         assert \"/calendar.ics/valarm1.ics\" in answer  # -15 min offset\n         assert \"/calendar.ics/valarm2.ics\" not in answer\n \n+    def test_time_range_filter_events_valarm_zero_offset(self) -> None:\n+        \"\"\"Report request with time-range filter on event having VALARM TRIGGER:PT0S.\"\"\"\n+        answer = self._test_filter([\"\"\"\\\n+<C:comp-filter name=\"VCALENDAR\">\n+    <C:comp-filter name=\"VEVENT\">\n+        <C:comp-filter name=\"VALARM\">\n+            <C:time-range start=\"20151010T055000Z\" end=\"20151010T061000Z\"/>\n+        </C:comp-filter>\n+    </C:comp-filter>\n+</C:comp-filter>\"\"\"], \"valarm\", items=[3])\n+        assert \"/calendar.ics/valarm3.ics\" in answer  # alarm at event start\n+        answer = self._test_filter([\"\"\"\\\n+<C:comp-filter name=\"VCALENDAR\">\n+    <C:comp-filter name=\"VEVENT\">\n+        <C:comp-filter name=\"VALARM\">\n+            <C:time-range start=\"20151010T063000Z\" end=\"20151010T064500Z\"/>\n+        </C:comp-filter>\n+    </C:comp-filter>\n+</C:comp-filter>\"\"\"], \"valarm\", items=[3])\n+        assert \"/calendar.ics/valarm3.ics\" not in answer  # event, not alarm\n+\n     def test_time_range_filter_todos_completed(self) -> None:\n         answer = self._test_filter([\"\"\"\\\n <C:comp-filter name=\"VCALENDAR\">\n",
+  "fix_patch": ""
+}

@@ -1,0 +1,12 @@
+{
+  "id": "mvanhorn__last30days-skill-1373-nofix",
+  "repo": "mvanhorn/last30days-skill",
+  "pr": 1373,
+  "url": "https://github.com/mvanhorn/last30days-skill/pull/1373",
+  "base_sha": "71dc2a1529f23dfe7b0d0e3b3e11d4a7e8afd428",
+  "test_files": [
+    "tests/test_categories.py"
+  ],
+  "test_patch": "diff --git a/tests/test_categories.py b/tests/test_categories.py\nindex 8f9340f0d..7d02a63f4 100644\n--- a/tests/test_categories.py\n+++ b/tests/test_categories.py\n@@ -38,6 +38,18 @@ def test_polymarket_matches_prediction_markets(self):\n     def test_sora_matches_video_generation(self):\n         self.assertEqual(detect_category(\"Sora 2 prompts\"), \"ai_video_generation\")\n \n+    def test_plural_topic_matches_singular_pattern(self):\n+        self.assertEqual(detect_category(\"AI coding agents\"), \"ai_coding_agent\")\n+        self.assertEqual(detect_category(\"prediction markets\"), \"prediction_markets\")\n+\n+    def test_plural_that_is_another_word_does_not_match(self):\n+        self.assertIsNone(detect_category(\"yoga asanas\"))\n+        self.assertIsNone(detect_category(\"SunOS\"))\n+        self.assertEqual(detect_category(\"asana\"), \"saas_productivity\")\n+\n+    def test_generic_single_word_pattern_still_pluralizes(self):\n+        self.assertEqual(detect_category(\"stablecoins\"), \"crypto_defi\")\n+\n \n class PeerSubsForHappyPath(unittest.TestCase):\n     def test_image_generation_peer_subs_priority_order(self):\n",
+  "fix_patch": ""
+}
