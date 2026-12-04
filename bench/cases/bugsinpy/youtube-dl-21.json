@@ -1,0 +1,11 @@
+{
+  "id": "youtube-dl-21",
+  "repo": "ytdl-org/youtube-dl",
+  "url": "https://github.com/ytdl-org/youtube-dl/commit/4b5de77bdb7765df4797bf068592926285ba709a",
+  "base_sha": "96182695e4e37795a30ab143129c91dab18a9865",
+  "test_patch": "diff --git a/test/test_utils.py b/test/test_utils.py\nindex aefd94518c3..173c495146c 100644\n--- a/test/test_utils.py\n+++ b/test/test_utils.py\n@@ -455,6 +455,9 @@ def test_base_url(self):\n \n     def test_urljoin(self):\n         self.assertEqual(urljoin('http://foo.de/', '/a/b/c.txt'), 'http://foo.de/a/b/c.txt')\n+        self.assertEqual(urljoin(b'http://foo.de/', '/a/b/c.txt'), 'http://foo.de/a/b/c.txt')\n+        self.assertEqual(urljoin('http://foo.de/', b'/a/b/c.txt'), 'http://foo.de/a/b/c.txt')\n+        self.assertEqual(urljoin(b'http://foo.de/', b'/a/b/c.txt'), 'http://foo.de/a/b/c.txt')\n         self.assertEqual(urljoin('//foo.de/', '/a/b/c.txt'), '//foo.de/a/b/c.txt')\n         self.assertEqual(urljoin('http://foo.de/', 'a/b/c.txt'), 'http://foo.de/a/b/c.txt')\n         self.assertEqual(urljoin('http://foo.de', '/a/b/c.txt'), 'http://foo.de/a/b/c.txt')\n",
+  "fix_patch": "diff --git a/youtube_dl/utils.py b/youtube_dl/utils.py\nindex 8738aa249..d293c7498 100644\n--- a/youtube_dl/utils.py\n+++ b/youtube_dl/utils.py\n@@ -1748,11 +1748,16 @@ def base_url(url):\n \n \n def urljoin(base, path):\n+    if isinstance(path, bytes):\n+        path = path.decode('utf-8')\n     if not isinstance(path, compat_str) or not path:\n         return None\n     if re.match(r'^(?:https?:)?//', path):\n         return path\n-    if not isinstance(base, compat_str) or not re.match(r'^(?:https?:)?//', base):\n+    if isinstance(base, bytes):\n+        base = base.decode('utf-8')\n+    if not isinstance(base, compat_str) or not re.match(\n+            r'^(?:https?:)?//', base):\n         return None\n     return compat_urlparse.urljoin(base, path)\n \n",
+  "test_files": [
+    "test/test_utils.py"
+  ]
+}

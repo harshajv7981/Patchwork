@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Replay bench cases through the current Docker sandbox and score them.
 
-  check.py [--only CASE_ID ...] [--dep-timeout SECONDS]
+  check.py [--set history|swt_lite|bugsinpy] [--only CASE_ID ...] [--dep-timeout SECONDS]
 
-For each case in bench/cases/history: fetch the repo at its base commit, apply the test patch
+For each case in bench/cases/<set>: fetch the repo at its base commit, apply the test patch
 and run the test files (they must FAIL), then apply the fix patch and run them again (they
-must PASS). Writes bench/results/history-<UTC time>.json and prints a summary.
+must PASS). Writes bench/results/<set>-<UTC time>.json and prints a summary.
 
 Verdicts: reproduced, test_passes_before, fails_after_fix, setup_error, no_tests,
 apply_failed, unsupported (no pytest-named test file).
@@ -86,11 +86,12 @@ def run_case(case: dict, dep_timeout: int) -> dict:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--set", default="history")
     p.add_argument("--only", nargs="*", default=[])
     p.add_argument("--dep-timeout", type=int, default=300)
     args = p.parse_args()
 
-    cases = [json.loads(f.read_text()) for f in sorted((BENCH / "cases" / "history").glob("*.json"))]
+    cases = [json.loads(f.read_text()) for f in sorted((BENCH / "cases" / args.set).glob("*.json"))]
     cases = [c for c in cases if not args.only or c["id"] in args.only]
     results = []
     for case in cases:
@@ -106,7 +107,7 @@ def main() -> int:
     summary = {"reproduced": counts.get("reproduced", 0), "total": len(results), "verdicts": counts,
                "minutes": round(sum(r["seconds"] for r in results) / 60, 1)}
     print(json.dumps(summary))
-    out = BENCH / "results" / f"history-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
+    out = BENCH / "results" / f"{args.set}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps({"summary": summary, "cases": results}, indent=2) + "\n")
     print(f"wrote {out.relative_to(BENCH.parent)}")

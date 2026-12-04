@@ -1,0 +1,63 @@
+# Replays the bench case sets (bench/cases/*) through the sandbox. Public data only, no secrets.
+# Each set runs as its own job; the Phase 0 gate is every set finishing inside 90 minutes.
+name: bench
+
+on:
+  pull_request:  # anything that can change a bench result
+    paths: [bench/**, Dockerfile.sandbox, backend/app/sandbox_service.py,
+            .claude/skills/patchwork-bot/scripts/sandbox.py, .github/workflows/bench.yml]
+  workflow_dispatch:
+    inputs:
+      set:
+        type: choice
+        options: [all, history, swt_lite, bugsinpy]
+        default: all
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        set: ${{ fromJSON((inputs.set || 'all') == 'all' && '["history","swt_lite","bugsinpy"]' || format('["{0}"]', inputs.set)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - run: python -m venv .venv && .venv/bin/pip install -q -r requirements.txt
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: crazy-max/ghaction-github-runtime@v3  # lets `docker buildx` use the Actions cache
+
+      - name: Sandbox images
+        run: |
+          for v in 3.12 3.13 3.14 3.15; do
+            docker buildx build --load -f Dockerfile.sandbox --build-arg PYTHON_VERSION=$v \
+              -t patchwork-sandbox:py$v \
+              --cache-from type=gha,scope=py$v --cache-to type=gha,scope=py$v,mode=max .
+          done
+
+      - name: Replay ${{ matrix.set }}
+        run: |
+          .venv/bin/python bench/check.py --set ${{ matrix.set }}
+          {
+            echo "### bench: ${{ matrix.set }}"
+            echo '```json'
+            .venv/bin/python -c "import json,glob; print(json.dumps(json.load(open(sorted(glob.glob('bench/results/${{ matrix.set }}-*.json'))[-1]))['summary'], indent=2))"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-${{ matrix.set }}
+          path: bench/results/

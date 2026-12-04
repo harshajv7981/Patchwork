@@ -1,0 +1,11 @@
+{
+  "id": "luigi-13",
+  "repo": "spotify/luigi",
+  "url": "https://github.com/spotify/luigi/commit/a8e64fe7f83d69702166a44c7e8cb9470ff31040",
+  "base_sha": "3c90bcdac63d978dbdaeae408420e22b963c9863",
+  "test_patch": "diff --git a/test/file_test.py b/test/file_test.py\nindex 2b5c03fbfd..5f4d56c8f8 100644\n--- a/test/file_test.py\n+++ b/test/file_test.py\n@@ -299,6 +299,15 @@ def test_listdir(self):\n             pass\n         self.assertTrue([self.path + '/file'], list(self.fs.listdir(self.path + '/')))\n \n+    def test_move_to_new_dir(self):\n+        # Regression test for a bug in LocalFileSystem.move\n+        src = os.path.join(self.path, 'src.txt')\n+        dest = os.path.join(self.path, 'newdir', 'dest.txt')\n+\n+        LocalTarget(src).open('w').close()\n+        self.fs.move(src, dest)\n+        self.assertTrue(os.path.exists(dest))\n+\n \n class TestImportFile(unittest.TestCase):\n \n",
+  "fix_patch": "diff --git a/luigi/file.py b/luigi/file.py\nindex 816049f4..f87ac559 100644\n--- a/luigi/file.py\n+++ b/luigi/file.py\n@@ -88,7 +88,7 @@ class LocalFileSystem(FileSystem):\n             raise RuntimeError('Destination exists: %s' % new_path)\n         d = os.path.dirname(new_path)\n         if d and not os.path.exists(d):\n-            self.fs.mkdir(d)\n+            self.mkdir(d)\n         os.rename(old_path, new_path)\n \n \n",
+  "test_files": [
+    "test/file_test.py"
+  ]
+}
