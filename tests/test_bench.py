@@ -1,0 +1,52 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
+from build_history import split_diff  # noqa: E402
+from check import verdict  # noqa: E402
+
+DIFF = """diff --git a/docs/changelog.md b/docs/changelog.md
+--- a/docs/changelog.md
++++ b/docs/changelog.md
+@@ -1 +1,2 @@
++- fix
+diff --git a/pkg/mod.py b/pkg/mod.py
+--- a/pkg/mod.py
++++ b/pkg/mod.py
+@@ -1 +1 @@
+-x = 1
++x = 2
+diff --git a/tests/test_mod.py b/tests/test_mod.py
+--- a/tests/test_mod.py
++++ b/tests/test_mod.py
+@@ -1 +1,2 @@
++def test_x(): assert True
+"""
+
+
+def report(passed, tests_run=1, setup_error=False):
+    return {"passed": passed, "setup_error": setup_error, "tests": {"tests_run": tests_run}}
+
+
+class BenchTests(unittest.TestCase):
+    def test_split_puts_pytest_files_in_the_test_patch(self):
+        test, fix, files = split_diff(DIFF)
+        self.assertEqual(files, ["tests/test_mod.py"])
+        self.assertIn("+def test_x", test)
+        self.assertNotIn("pkg/mod.py", test)
+        self.assertIn("pkg/mod.py", fix)
+        self.assertIn("docs/changelog.md", fix)
+        self.assertTrue(fix.startswith("diff --git ") and test.startswith("diff --git "))
+
+    def test_only_fail_then_pass_counts_as_reproduced(self):
+        self.assertEqual(verdict(report(False), report(True)), "reproduced")
+        self.assertEqual(verdict(report(True), None), "test_passes_before")
+        self.assertEqual(verdict(report(False), report(False)), "fails_after_fix")
+        self.assertEqual(verdict(report(False, setup_error=True), None), "setup_error")
+        self.assertEqual(verdict(report(False, tests_run=0), None), "no_tests")
+        self.assertEqual(verdict(report(False), report(False, setup_error=True)), "setup_error")
+
+
+if __name__ == "__main__":
+    unittest.main()
