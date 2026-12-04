@@ -1,0 +1,1317 @@
+{
+  "summary": {
+    "reproduced": 2,
+    "total": 50,
+    "verdicts": {
+      "setup_error": 18,
+      "errors_before": 7,
+      "unsupported": 9,
+      "no_tests": 14,
+      "reproduced": 2
+    },
+    "minutes": 9.3
+  },
+  "cases": [
+    {
+      "id": "astropy__astropy-14365",
+      "url": "swt-bench-lite:astropy__astropy-14365",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 3
+    },
+    {
+      "id": "django__django-11283",
+      "url": "swt-bench-lite:django__django-11283",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 3.105,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n_____________ ERROR collecting tests/auth_tests/test_migrations.py _____________\nImportError while importing test module '/workspace/tests/auth_tests/test_migrations.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/auth_tests/test_migrations.py:3: in <module>\n    from django.apps import apps\ndjango/__init__.py:1: in <module>\n    from django.utils.version import get_version\ndjango/utils/version.py:6: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'\n=========================== short test summary info ============================\nERROR tests/auth_tests/test_migrations.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.12s",
+        "summary": "0 passed, 0 failed, 1 errors (3.105s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.607,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n_____________ ERROR collecting tests/auth_tests/test_migrations.py _____________\nImportError while importing test module '/workspace/tests/auth_tests/test_migrations.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/auth_tests/test_migrations.py:3: in <module>\n    from django.apps import apps\ndjango/__init__.py:1: in <module>\n    from django.utils.version import get_version\ndjango/utils/version.py:6: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'\n=========================== short test summary info ============================\nERROR tests/auth_tests/test_migrations.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.12s",
+        "summary": "0 passed, 0 failed, 1 errors (0.607s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "django/contrib/auth/migrations/0011_update_proxy_permissions.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 15
+    },
+    {
+      "id": "django__django-11583",
+      "url": "swt-bench-lite:django__django-11583",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 1.939,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n____________ ERROR collecting tests/utils_tests/test_autoreload.py _____________\nImportError while importing test module '/workspace/tests/utils_tests/test_autoreload.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/utils_tests/test_autoreload.py:16: in <module>\n    from django.apps.registry import Apps\ndjango/__init__.py:1: in <module>\n    from django.utils.version import get_version\ndjango/utils/version.py:6: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'\n=========================== short test summary info ============================\nERROR tests/utils_tests/test_autoreload.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.15s",
+        "summary": "0 passed, 0 failed, 1 errors (1.939s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 1.018,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n____________ ERROR collecting tests/utils_tests/test_autoreload.py _____________\nImportError while importing test module '/workspace/tests/utils_tests/test_autoreload.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/utils_tests/test_autoreload.py:16: in <module>\n    from django.apps.registry import Apps\ndjango/__init__.py:1: in <module>\n    from django.utils.version import get_version\ndjango/utils/version.py:6: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'\n=========================== short test summary info ============================\nERROR tests/utils_tests/test_autoreload.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.15s",
+        "summary": "0 passed, 0 failed, 1 errors (1.018s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "django/utils/autoreload.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 12
+    },
+    {
+      "id": "django__django-11905",
+      "url": "swt-bench-lite:django__django-11905",
+      "verdict": "unsupported",
+      "seconds": 0
+    },
+    {
+      "id": "django__django-12113",
+      "url": "swt-bench-lite:django__django-12113",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 1.83,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n___________ ERROR collecting tests/backends/sqlite/test_creation.py ____________\nImportError while importing test module '/workspace/tests/backends/sqlite/test_creation.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/backends/sqlite/test_creation.py:4: in <module>\n    from django.db import connection\ndjango/__init__.py:1: in <module>\n    from django.utils.version import get_version\ndjango/utils/version.py:6: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'\n=========================== short test summary info ============================\nERROR tests/backends/sqlite/test_creation.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.12s",
+        "summary": "0 passed, 0 failed, 1 errors (1.83s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.667,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n___________ ERROR collecting tests/backends/sqlite/test_creation.py ____________\nImportError while importing test module '/workspace/tests/backends/sqlite/test_creation.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/backends/sqlite/test_creation.py:4: in <module>\n    from django.db import connection\ndjango/__init__.py:1: in <module>\n    from django.utils.version import get_version\ndjango/utils/version.py:6: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'\n=========================== short test summary info ============================\nERROR tests/backends/sqlite/test_creation.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.11s",
+        "summary": "0 passed, 0 failed, 1 errors (0.667s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "django/db/backends/sqlite3/creation.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 11
+    },
+    {
+      "id": "django__django-12284",
+      "url": "swt-bench-lite:django__django-12284",
+      "verdict": "unsupported",
+      "seconds": 0
+    },
+    {
+      "id": "django__django-12470",
+      "url": "swt-bench-lite:django__django-12470",
+      "verdict": "unsupported",
+      "seconds": 0
+    },
+    {
+      "id": "django__django-12908",
+      "url": "swt-bench-lite:django__django-12908",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 1.696,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n____________ ERROR collecting tests/queries/test_qs_combinators.py _____________\nImportError while importing test module '/workspace/tests/queries/test_qs_combinators.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/queries/test_qs_combinators.py:1: in <module>\n    from django.db import DatabaseError, NotSupportedError, connection\ndjango/__init__.py:1: in <module>\n    from django.utils.version import get_version\ndjango/utils/version.py:6: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'\n=========================== short test summary info ============================\nERROR tests/queries/test_qs_combinators.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.12s",
+        "summary": "0 passed, 0 failed, 1 errors (1.696s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.624,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n____________ ERROR collecting tests/queries/test_qs_combinators.py _____________\nImportError while importing test module '/workspace/tests/queries/test_qs_combinators.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/queries/test_qs_combinators.py:1: in <module>\n    from django.db import DatabaseError, NotSupportedError, connection\ndjango/__init__.py:1: in <module>\n    from django.utils.version import get_version\ndjango/utils/version.py:6: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'\n=========================== short test summary info ============================\nERROR tests/queries/test_qs_combinators.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.12s",
+        "summary": "0 passed, 0 failed, 1 errors (0.624s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "django/db/models/query.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 12
+    },
+    {
+      "id": "django__django-13028",
+      "url": "swt-bench-lite:django__django-13028",
+      "verdict": "unsupported",
+      "seconds": 0
+    },
+    {
+      "id": "django__django-13220",
+      "url": "swt-bench-lite:django__django-13220",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 1.995,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n_______ ERROR collecting tests/test_exceptions/test_validation_error.py ________\nImportError while importing test module '/workspace/tests/test_exceptions/test_validation_error.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/test_exceptions/test_validation_error.py:4: in <module>\n    from django.core.exceptions import ValidationError\ndjango/__init__.py:1: in <module>\n    from django.utils.version import get_version\ndjango/utils/version.py:6: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'\n=========================== short test summary info ============================\nERROR tests/test_exceptions/test_validation_error.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.13s",
+        "summary": "0 passed, 0 failed, 1 errors (1.995s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.705,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n_______ ERROR collecting tests/test_exceptions/test_validation_error.py ________\nImportError while importing test module '/workspace/tests/test_exceptions/test_validation_error.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/test_exceptions/test_validation_error.py:4: in <module>\n    from django.core.exceptions import ValidationError\ndjango/__init__.py:1: in <module>\n    from django.utils.version import get_version\ndjango/utils/version.py:6: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'\n=========================== short test summary info ============================\nERROR tests/test_exceptions/test_validation_error.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.13s",
+        "summary": "0 passed, 0 failed, 1 errors (0.705s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "django/core/exceptions.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 11
+    },
+    {
+      "id": "django__django-13230",
+      "url": "swt-bench-lite:django__django-13230",
+      "verdict": "unsupported",
+      "seconds": 0
+    },
+    {
+      "id": "django__django-13768",
+      "url": "swt-bench-lite:django__django-13768",
+      "verdict": "unsupported",
+      "seconds": 0
+    },
+    {
+      "id": "django__django-13933",
+      "url": "swt-bench-lite:django__django-13933",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 1.891,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n_______ ERROR collecting tests/forms_tests/tests/test_error_messages.py ________\nImportError while importing test module '/workspace/tests/forms_tests/tests/test_error_messages.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/forms_tests/tests/test_error_messages.py:1: in <module>\n    from django.core.exceptions import ValidationError\ndjango/__init__.py:1: in <module>\n    from django.utils.version import get_version\ndjango/utils/version.py:6: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'\n=========================== short test summary info ============================\nERROR tests/forms_tests/tests/test_error_messages.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.12s",
+        "summary": "0 passed, 0 failed, 1 errors (1.891s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 1,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.627,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n_______ ERROR collecting tests/forms_tests/tests/test_error_messages.py ________\nImportError while importing test module '/workspace/tests/forms_tests/tests/test_error_messages.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/forms_tests/tests/test_error_messages.py:1: in <module>\n    from django.core.exceptions import ValidationError\ndjango/__init__.py:1: in <module>\n    from django.utils.version import get_version\ndjango/utils/version.py:6: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'\n=========================== short test summary info ============================\nERROR tests/forms_tests/tests/test_error_messages.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.12s",
+        "summary": "0 passed, 0 failed, 1 errors (0.627s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "django/forms/models.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 13
+    },
+    {
+      "id": "django__django-13964",
+      "url": "swt-bench-lite:django__django-13964",
+      "verdict": "unsupported",
+      "seconds": 0
+    },
+    {
+      "id": "django__django-14238",
+      "url": "swt-bench-lite:django__django-14238",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 6
+    },
+    {
+      "id": "django__django-14411",
+      "url": "swt-bench-lite:django__django-14411",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 6
+    },
+    {
+      "id": "django__django-14752",
+      "url": "swt-bench-lite:django__django-14752",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 6
+    },
+    {
+      "id": "django__django-15347",
+      "url": "swt-bench-lite:django__django-15347",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 6
+    },
+    {
+      "id": "django__django-15814",
+      "url": "swt-bench-lite:django__django-15814",
+      "verdict": "unsupported",
+      "seconds": 0
+    },
+    {
+      "id": "django__django-15819",
+      "url": "swt-bench-lite:django__django-15819",
+      "verdict": "unsupported",
+      "seconds": 0
+    },
+    {
+      "id": "django__django-16255",
+      "url": "swt-bench-lite:django__django-16255",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 5
+    },
+    {
+      "id": "matplotlib__matplotlib-18869",
+      "url": "swt-bench-lite:matplotlib__matplotlib-18869",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 1.185,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/lib/matplotlib/tests/conftest.py'.\nlib/matplotlib/__init__.py:104: in <module>\n    import numpy\nE   ModuleNotFoundError: No module named 'numpy'. Did you mean: 'runpy'?",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.487,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/lib/matplotlib/tests/conftest.py'.\nlib/matplotlib/__init__.py:104: in <module>\n    import numpy\nE   ModuleNotFoundError: No module named 'numpy'. Did you mean: 'runpy'?",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "lib/matplotlib/__init__.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 11
+    },
+    {
+      "id": "matplotlib__matplotlib-23562",
+      "url": "swt-bench-lite:matplotlib__matplotlib-23562",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 1.195,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/lib/mpl_toolkits/tests/conftest.py'.\nlib/mpl_toolkits/tests/conftest.py:1: in <module>\n    from matplotlib.testing.conftest import (mpl_test_settings,\nE   ModuleNotFoundError: No module named 'matplotlib'",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.407,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/lib/mpl_toolkits/tests/conftest.py'.\nlib/mpl_toolkits/tests/conftest.py:1: in <module>\n    from matplotlib.testing.conftest import (mpl_test_settings,\nE   ModuleNotFoundError: No module named 'matplotlib'",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "lib/mpl_toolkits/mplot3d/art3d.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 10
+    },
+    {
+      "id": "matplotlib__matplotlib-23913",
+      "url": "swt-bench-lite:matplotlib__matplotlib-23913",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 1.863,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/lib/matplotlib/tests/conftest.py'.\nlib/matplotlib/__init__.py:108: in <module>\n    import numpy\nE   ModuleNotFoundError: No module named 'numpy'. Did you mean: 'runpy'?",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.684,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/lib/matplotlib/tests/conftest.py'.\nlib/matplotlib/__init__.py:108: in <module>\n    import numpy\nE   ModuleNotFoundError: No module named 'numpy'. Did you mean: 'runpy'?",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "lib/matplotlib/legend.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 11
+    },
+    {
+      "id": "matplotlib__matplotlib-25332",
+      "url": "swt-bench-lite:matplotlib__matplotlib-25332",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 4
+    },
+    {
+      "id": "matplotlib__matplotlib-25433",
+      "url": "swt-bench-lite:matplotlib__matplotlib-25433",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 4
+    },
+    {
+      "id": "matplotlib__matplotlib-26020",
+      "url": "swt-bench-lite:matplotlib__matplotlib-26020",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 4
+    },
+    {
+      "id": "pydata__xarray-3364",
+      "url": "swt-bench-lite:pydata__xarray-3364",
+      "verdict": "errors_before",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 2,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 2,
+        "duration_seconds": 1.326,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n________________ ERROR collecting xarray/tests/test_combine.py _________________\nImportError while importing test module '/workspace/xarray/tests/test_combine.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\nxarray/__init__.py:9: in <module>\n    from .core.alignment import align, broadcast\nxarray/core/alignment.py:7: in <module>\n    import numpy as np\nE   ModuleNotFoundError: No module named 'numpy'. Did you mean: 'runpy'?\n_________________ ERROR collecting xarray/tests/test_concat.py _________________\nImportError while importing test module '/workspace/xarray/tests/test_concat.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\nxarray/tests/__init__.py:6: in <module>\n    from distutils import version\nE   ModuleNotFoundError: No module named 'distutils'\n=========================== short test summary info ============================\nERROR xarray/tests/test_combine.py\nERROR xarray/tests/test_concat.py\n!!!!!!!!!!!!!!!!!!! Interrupted: 2 errors during collection !!!!!!!!!!!!!!!!!!!!\n1 warning, 2 errors in 0.13s",
+        "summary": "0 passed, 0 failed, 2 errors (1.326s)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 2,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 2,
+        "duration_seconds": 0.597,
+        "dependency_manager": "Patchwork environment",
+        "output": "==================================== ERRORS ====================================\n________________ ERROR collecting xarray/tests/test_combine.py _________________\nImportError while importing test module '/workspace/xarray/tests/test_combine.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\nxarray/__init__.py:9: in <module>\n    from .core.alignment import align, broadcast\nxarray/core/alignment.py:7: in <module>\n    import numpy as np\nE   ModuleNotFoundError: No module named 'numpy'. Did you mean: 'runpy'?\n_________________ ERROR collecting xarray/tests/test_concat.py _________________\nImportError while importing test module '/workspace/xarray/tests/test_concat.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\nxarray/tests/__init__.py:6: in <module>\n    from distutils import version\nE   ModuleNotFoundError: No module named 'distutils'\n=========================== short test summary info ============================\nERROR xarray/tests/test_combine.py\nERROR xarray/tests/test_concat.py\n!!!!!!!!!!!!!!!!!!! Interrupted: 2 errors during collection !!!!!!!!!!!!!!!!!!!!\n1 warning, 2 errors in 0.13s",
+        "summary": "0 passed, 0 failed, 2 errors (0.597s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "xarray/core/concat.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 6
+    },
+    {
+      "id": "pytest-dev__pytest-5227",
+      "url": "swt-bench-lite:pytest-dev__pytest-5227",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 1
+    },
+    {
+      "id": "pytest-dev__pytest-7168",
+      "url": "swt-bench-lite:pytest-dev__pytest-7168",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 1
+    },
+    {
+      "id": "pytest-dev__pytest-7373",
+      "url": "swt-bench-lite:pytest-dev__pytest-7373",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 1
+    },
+    {
+      "id": "pytest-dev__pytest-9359",
+      "url": "swt-bench-lite:pytest-dev__pytest-9359",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 1
+    },
+    {
+      "id": "scikit-learn__scikit-learn-10508",
+      "url": "swt-bench-lite:scikit-learn__scikit-learn-10508",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Ignored the following yanked versions: 2.4.0\nERROR: Could not find a version that satisfies the requirement numpy==1.9.3 (from versions: 1.26.0, 1.26.1, 1.26.2, 1.26.3, 1.26.4, 2.0.0, 2.0.1, 2.0.2, 2.1.0, 2.1.1, 2.1.2, 2.1.3, 2.2.0, 2.2.1, 2.2.2, 2.2.3, 2.2.4, 2.2.5, 2.2.6, 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.4, 2.3.5, 2.4.0rc1, 2.4.1, 2.4.2, 2.4.3, 2.4.4, 2.4.5, 2.4.6, 2.5.0rc1, 2.5.0, 2.5.1, 2.5.2, 2.5.3, 2.5.4, 2.5.5)\nERROR: No matching distribution found for numpy==1.9.3",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 14
+    },
+    {
+      "id": "scikit-learn__scikit-learn-12471",
+      "url": "swt-bench-lite:scikit-learn__scikit-learn-12471",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Ignored the following yanked versions: 0.29.29, 0.29.31\nERROR: Could not find a version that satisfies the requirement cython==0.27.3 (from versions: 0.29.15, 0.29.16, 0.29.17, 0.29.18, 0.29.19, 0.29.20, 0.29.21, 0.29.22, 0.29.23, 0.29.24, 0.29.25, 0.29.26, 0.29.27, 0.29.28, 0.29.30, 0.29.32, 0.29.33, 0.29.34, 0.29.35, 0.29.36, 0.29.37, 3.0.0b1, 3.0.0b2, 3.0.0b3, 3.0.0rc1, 3.0.0rc2, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.0.10, 3.0.11, 3.0.12, 3.1.0b1, 3.1.0rc1, 3.1.0rc2, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4, 3.1.5, 3.1.6, 3.1.7, 3.1.8, 3.2.0b1, 3.2.0b2, 3.2.0b3, 3.2.0, 3.2.1, 3.2.2, 3.2.3, 3.2.4, 3.2.5, 3.2.6, 3.2.8, 3.2.9, 3.3.0a1, 3.3.0b1, 3.3.0, 3.3.1, 3.3.2)\nERROR: No matching distribution found for cython==0.27.3",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 14
+    },
+    {
+      "id": "scikit-learn__scikit-learn-13496",
+      "url": "swt-bench-lite:scikit-learn__scikit-learn-13496",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.718,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "\"/workspace/.patchwork-venv/lib/python3.15/site-packages/_pytest/main.py\", line 380, in pytest_cmdline_main\n    return wrap_session(config, _main)\n  File \"/workspace/.patchwork-venv/lib/python3.15/site-packages/_pytest/main.py\", line 353, in wrap_session\n    config.notify_exception(excinfo, config.option)\n  File \"/workspace/.patchwork-venv/lib/python3.15/site-packages/_pytest/config/__init__.py\", line 1429, in notify_exception\n    excrepr = excinfo.getrepr(\n  File \"/workspace/.patchwork-venv/lib/python3.15/site-packages/_pytest/_code/code.py\", line 765, in getrepr\n    format_exception(\n  File \"/usr/local/lib/python3.15/traceback.py\", line 200, in format_exception\n    te = TracebackException(type(value), value, tb, limit=limit, compact=True)\n  File \"/usr/local/lib/python3.15/traceback.py\", line 1281, in __init__\n    context = TracebackException(\n  File \"/usr/local/lib/python3.15/traceback.py\", line 1207, in __init__\n    elif abi_tag := _find_incompatible_extension_module(module_name):\n  File \"/usr/local/lib/python3.15/traceback.py\", line 2082, in _find_incompatible_extension_module\n    traversable = importlib.resources.files(parent)\n  File \"/usr/local/lib/python3.15/importlib/resources/_common.py\", line 22, in files\n    return from_package(resolve(anchor))\n  File \"/usr/local/lib/python3.15/functools.py\", line 1003, in wrapper\n    return dispatch(args[0].__class__)(*args, **kw)\n  File \"/usr/local/lib/python3.15/importlib/resources/_common.py\", line 48, in _\n    return importlib.import_module(cand)\n  File \"/usr/local/lib/python3.15/importlib/__init__.py\", line 88, in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n  File \"<frozen importlib._bootstrap>\", line 1389, in _gcd_import\n  File \"<frozen importlib._bootstrap>\", line 1353, in _find_and_load\n  File \"<frozen importlib._bootstrap>\", line 1249, in _find_and_load_unlocked\n  File \"<frozen importlib._bootstrap>\", line 857, in _load_unlocked\n  File \"<frozen importlib._bootstrap_external>\", line 751, in exec_module\n  File \"<frozen importlib._bootstrap>\", line 491, in _call_with_frames_removed\n  File \"/workspace/sklearn/__check_build/__init__.py\", line 46, in <module>\n    raise_build_error(e)\n  File \"/workspace/sklearn/__check_build/__init__.py\", line 31, in raise_build_error\n    raise ImportError(\"\"\"%s\nImportError: No module named 'sklearn.__check_build._check_build'\n___________________________________________________________________________\nContents of /workspace/sklearn/__check_build:\n__init__.py               _check_build.pyx          setup.py\n___________________________________________________________________________\nIt seems that scikit-learn has not been built correctly.\n\nIf you have installed scikit-learn from source, please do not forget\nto build the package before using it: run `python setup.py install` or\n`make` in the source directory.\n\nIf you have used an installer, please check that it is suited for your\nPython version, your operating system and your platform.",
+        "summary": "Pytest failed before collecting tests (exit code 1)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.769,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "\"/workspace/.patchwork-venv/lib/python3.15/site-packages/_pytest/main.py\", line 380, in pytest_cmdline_main\n    return wrap_session(config, _main)\n  File \"/workspace/.patchwork-venv/lib/python3.15/site-packages/_pytest/main.py\", line 353, in wrap_session\n    config.notify_exception(excinfo, config.option)\n  File \"/workspace/.patchwork-venv/lib/python3.15/site-packages/_pytest/config/__init__.py\", line 1429, in notify_exception\n    excrepr = excinfo.getrepr(\n  File \"/workspace/.patchwork-venv/lib/python3.15/site-packages/_pytest/_code/code.py\", line 765, in getrepr\n    format_exception(\n  File \"/usr/local/lib/python3.15/traceback.py\", line 200, in format_exception\n    te = TracebackException(type(value), value, tb, limit=limit, compact=True)\n  File \"/usr/local/lib/python3.15/traceback.py\", line 1281, in __init__\n    context = TracebackException(\n  File \"/usr/local/lib/python3.15/traceback.py\", line 1207, in __init__\n    elif abi_tag := _find_incompatible_extension_module(module_name):\n  File \"/usr/local/lib/python3.15/traceback.py\", line 2082, in _find_incompatible_extension_module\n    traversable = importlib.resources.files(parent)\n  File \"/usr/local/lib/python3.15/importlib/resources/_common.py\", line 22, in files\n    return from_package(resolve(anchor))\n  File \"/usr/local/lib/python3.15/functools.py\", line 1003, in wrapper\n    return dispatch(args[0].__class__)(*args, **kw)\n  File \"/usr/local/lib/python3.15/importlib/resources/_common.py\", line 48, in _\n    return importlib.import_module(cand)\n  File \"/usr/local/lib/python3.15/importlib/__init__.py\", line 88, in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n  File \"<frozen importlib._bootstrap>\", line 1389, in _gcd_import\n  File \"<frozen importlib._bootstrap>\", line 1353, in _find_and_load\n  File \"<frozen importlib._bootstrap>\", line 1249, in _find_and_load_unlocked\n  File \"<frozen importlib._bootstrap>\", line 857, in _load_unlocked\n  File \"<frozen importlib._bootstrap_external>\", line 751, in exec_module\n  File \"<frozen importlib._bootstrap>\", line 491, in _call_with_frames_removed\n  File \"/workspace/sklearn/__check_build/__init__.py\", line 46, in <module>\n    raise_build_error(e)\n  File \"/workspace/sklearn/__check_build/__init__.py\", line 31, in raise_build_error\n    raise ImportError(\"\"\"%s\nImportError: No module named 'sklearn.__check_build._check_build'\n___________________________________________________________________________\nContents of /workspace/sklearn/__check_build:\n__init__.py               _check_build.pyx          setup.py\n___________________________________________________________________________\nIt seems that scikit-learn has not been built correctly.\n\nIf you have installed scikit-learn from source, please do not forget\nto build the package before using it: run `python setup.py install` or\n`make` in the source directory.\n\nIf you have used an installer, please check that it is suited for your\nPython version, your operating system and your platform.",
+        "summary": "Pytest failed before collecting tests (exit code 1)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "sklearn/ensemble/iforest.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 38
+    },
+    {
+      "id": "scikit-learn__scikit-learn-14894",
+      "url": "swt-bench-lite:scikit-learn__scikit-learn-14894",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.417,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "ImportError while loading conftest '/workspace/conftest.py'.\nconftest.py:9: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'. Did you mean: 'docutils'?",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.42,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "ImportError while loading conftest '/workspace/conftest.py'.\nconftest.py:9: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'. Did you mean: 'docutils'?",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "sklearn/svm/base.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 68
+    },
+    {
+      "id": "scikit-learn__scikit-learn-15535",
+      "url": "swt-bench-lite:scikit-learn__scikit-learn-15535",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.659,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "ImportError while loading conftest '/workspace/conftest.py'.\nconftest.py:9: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'. Did you mean: 'docutils'?",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.848,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "ImportError while loading conftest '/workspace/conftest.py'.\nconftest.py:9: in <module>\n    from distutils.version import LooseVersion\nE   ModuleNotFoundError: No module named 'distutils'. Did you mean: 'docutils'?",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "sklearn/metrics/cluster/_supervised.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 78
+    },
+    {
+      "id": "sphinx-doc__sphinx-10325",
+      "url": "swt-bench-lite:sphinx-doc__sphinx-10325",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 1.322,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/tests/conftest.py'.\ntests/conftest.py:4: in <module>\n    import docutils\nE   ModuleNotFoundError: No module named 'docutils'",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.461,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/tests/conftest.py'.\ntests/conftest.py:4: in <module>\n    import docutils\nE   ModuleNotFoundError: No module named 'docutils'",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "sphinx/ext/autodoc/__init__.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 7
+    },
+    {
+      "id": "sympy__sympy-13437",
+      "url": "swt-bench-lite:sympy__sympy-13437",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.619,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/sympy/conftest.py'.\nsympy/__init__.py:21: in <module>\n    raise ImportError(\"SymPy now depends on mpmath as an external library. \"\nE   ImportError: SymPy now depends on mpmath as an external library. See http://docs.sympy.org/latest/install.html#mpmath for more information.",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.442,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/sympy/conftest.py'.\nsympy/__init__.py:21: in <module>\n    raise ImportError(\"SymPy now depends on mpmath as an external library. \"\nE   ImportError: SymPy now depends on mpmath as an external library. See http://docs.sympy.org/latest/install.html#mpmath for more information.",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "sympy/functions/combinatorial/numbers.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 8
+    },
+    {
+      "id": "sympy__sympy-13480",
+      "url": "swt-bench-lite:sympy__sympy-13480",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.961,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/sympy/conftest.py'.\nsympy/__init__.py:21: in <module>\n    raise ImportError(\"SymPy now depends on mpmath as an external library. \"\nE   ImportError: SymPy now depends on mpmath as an external library. See http://docs.sympy.org/latest/install.html#mpmath for more information.",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.387,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/sympy/conftest.py'.\nsympy/__init__.py:21: in <module>\n    raise ImportError(\"SymPy now depends on mpmath as an external library. \"\nE   ImportError: SymPy now depends on mpmath as an external library. See http://docs.sympy.org/latest/install.html#mpmath for more information.",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "sympy/functions/elementary/hyperbolic.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 8
+    },
+    {
+      "id": "sympy__sympy-16281",
+      "url": "swt-bench-lite:sympy__sympy-16281",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.935,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/conftest.py'.\nconftest.py:11: in <module>\n    from sympy.utilities.runtests import setup_pprint, _get_doctest_blacklist\nsympy/__init__.py:21: in <module>\n    raise ImportError(\"SymPy now depends on mpmath as an external library. \"\nE   ImportError: SymPy now depends on mpmath as an external library. See https://docs.sympy.org/latest/install.html#mpmath for more information.",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.385,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/conftest.py'.\nconftest.py:11: in <module>\n    from sympy.utilities.runtests import setup_pprint, _get_doctest_blacklist\nsympy/__init__.py:21: in <module>\n    raise ImportError(\"SymPy now depends on mpmath as an external library. \"\nE   ImportError: SymPy now depends on mpmath as an external library. See https://docs.sympy.org/latest/install.html#mpmath for more information.",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "sympy/printing/pretty/pretty.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 8
+    },
+    {
+      "id": "sympy__sympy-16503",
+      "url": "swt-bench-lite:sympy__sympy-16503",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 1.069,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/conftest.py'.\nconftest.py:11: in <module>\n    from sympy.utilities.runtests import setup_pprint, _get_doctest_blacklist\nsympy/__init__.py:21: in <module>\n    raise ImportError(\"SymPy now depends on mpmath as an external library. \"\nE   ImportError: SymPy now depends on mpmath as an external library. See https://docs.sympy.org/latest/install.html#mpmath for more information.",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.394,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/conftest.py'.\nconftest.py:11: in <module>\n    from sympy.utilities.runtests import setup_pprint, _get_doctest_blacklist\nsympy/__init__.py:21: in <module>\n    raise ImportError(\"SymPy now depends on mpmath as an external library. \"\nE   ImportError: SymPy now depends on mpmath as an external library. See https://docs.sympy.org/latest/install.html#mpmath for more information.",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "sympy/printing/pretty/pretty.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 8
+    },
+    {
+      "id": "sympy__sympy-18199",
+      "url": "swt-bench-lite:sympy__sympy-18199",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.661,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/conftest.py'.\nconftest.py:11: in <module>\n    from sympy.utilities.runtests import setup_pprint, _get_doctest_blacklist\nsympy/__init__.py:21: in <module>\n    raise ImportError(\"SymPy now depends on mpmath as an external library. \"\nE   ImportError: SymPy now depends on mpmath as an external library. See https://docs.sympy.org/latest/install.html#mpmath for more information.",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.378,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/conftest.py'.\nconftest.py:11: in <module>\n    from sympy.utilities.runtests import setup_pprint, _get_doctest_blacklist\nsympy/__init__.py:21: in <module>\n    raise ImportError(\"SymPy now depends on mpmath as an external library. \"\nE   ImportError: SymPy now depends on mpmath as an external library. See https://docs.sympy.org/latest/install.html#mpmath for more information.",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "sympy/ntheory/residue_ntheory.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 8
+    },
+    {
+      "id": "sympy__sympy-18532",
+      "url": "swt-bench-lite:sympy__sympy-18532",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.679,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/conftest.py'.\nconftest.py:11: in <module>\n    from sympy.testing.runtests import setup_pprint, _get_doctest_blacklist\nsympy/__init__.py:24: in <module>\n    raise ImportError(\"SymPy now depends on mpmath as an external library. \"\nE   ImportError: SymPy now depends on mpmath as an external library. See https://docs.sympy.org/latest/install.html#mpmath for more information.",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.477,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/conftest.py'.\nconftest.py:11: in <module>\n    from sympy.testing.runtests import setup_pprint, _get_doctest_blacklist\nsympy/__init__.py:24: in <module>\n    raise ImportError(\"SymPy now depends on mpmath as an external library. \"\nE   ImportError: SymPy now depends on mpmath as an external library. See https://docs.sympy.org/latest/install.html#mpmath for more information.",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "sympy/core/basic.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 8
+    },
+    {
+      "id": "sympy__sympy-18698",
+      "url": "swt-bench-lite:sympy__sympy-18698",
+      "verdict": "no_tests",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.885,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/conftest.py'.\nconftest.py:11: in <module>\n    from sympy.testing.runtests import setup_pprint, _get_doctest_blacklist\nsympy/__init__.py:24: in <module>\n    raise ImportError(\"SymPy now depends on mpmath as an external library. \"\nE   ImportError: SymPy now depends on mpmath as an external library. See https://docs.sympy.org/latest/install.html#mpmath for more information.",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "after": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0.414,
+        "dependency_manager": "Patchwork environment",
+        "output": "ImportError while loading conftest '/workspace/conftest.py'.\nconftest.py:11: in <module>\n    from sympy.testing.runtests import setup_pprint, _get_doctest_blacklist\nsympy/__init__.py:24: in <module>\n    raise ImportError(\"SymPy now depends on mpmath as an external library. \"\nE   ImportError: SymPy now depends on mpmath as an external library. See https://docs.sympy.org/latest/install.html#mpmath for more information.",
+        "summary": "Pytest failed before collecting tests (exit code 4)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "sympy/polys/polytools.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 8
+    },
+    {
+      "id": "sympy__sympy-21171",
+      "url": "swt-bench-lite:sympy__sympy-21171",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Could not find a version that satisfies the requirement antlr4-python3-runtime==4.7.2 (from versions: 4.11.0, 4.11.1, 4.12.0, 4.13.0, 4.13.1, 4.13.2)\nERROR: No matching distribution found for antlr4-python3-runtime==4.7.2",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 16
+    },
+    {
+      "id": "sympy__sympy-23262",
+      "url": "swt-bench-lite:sympy__sympy-23262",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "Dependency installation failed in the Docker sandbox:\nERROR: Could not find a version that satisfies the requirement aesara==2.2.0 (from versions: 2.1.3, 2.6.2, 2.7.6, 2.7.7, 2.7.8, 2.7.9, 2.7.10, 2.8.0, 2.8.1, 2.8.2, 2.8.3, 2.8.4, 2.8.5, 2.8.6, 2.8.7, 2.8.8, 2.8.9, 2.8.10, 2.8.11, 2.8.12, 2.9.0, 2.9.1, 2.9.2, 2.9.3, 2.9.4)\nERROR: No matching distribution found for aesara==2.2.0",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 15
+    },
+    {
+      "id": "sympy__sympy-24102",
+      "url": "swt-bench-lite:sympy__sympy-24102",
+      "verdict": "reproduced",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 3,
+        "passed_count": 1,
+        "failed_count": 2,
+        "error_count": 0,
+        "duration_seconds": 2.695,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "FF.                                                                      [100%]\n=================================== FAILURES ===================================\n_______________________________ test_mathematica _______________________________\nsympy/parsing/tests/test_mathematica.py:74: in test_mathematica\n    assert parse_mathematica(e) == sympify(d[e])\n           ^^^^^^^^^^^^^^^^^^^^\nsympy/parsing/mathematica.py:82: in parse_mathematica\n    return parser.parse(s)\n           ^^^^^^^^^^^^^^^\nsympy/parsing/mathematica.py:535: in parse\n    s3 = self._from_tokens_to_fullformlist(s2)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nsympy/parsing/mathematica.py:726: in _from_tokens_to_fullformlist\n    last_stack = self._parse_after_braces(stack[-1], True)\n                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nsympy/parsing/mathematica.py:908: in _parse_after_braces\n    return self._parse_after_braces(tokens, inside_enclosure)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nsympy/parsing/mathematica.py:909: in _parse_after_braces\n    raise SyntaxError(\"unable to create a single AST for the expression\")\nE   SyntaxError: unable to create a single AST for the expression\n______________________ test_parser_mathematica_tokenizer _______________________\nsympy/parsing/tests/test_mathematica.py:98: in test_parser_mathematica_tokenizer\n    assert chain(\"\u03b1\") == \"\u03b1\"\n           ^^^^^^^^^^\nsympy/parsing/tests/test_mathematica.py:89: in <lambda>\n    chain = lambda expr: parser._from_tokens_to_fullformlist(parser._from_mathematica_to_tokens(expr))\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nsympy/parsing/mathematica.py:740: in _from_tokens_to_fullformlist\n    return self._parse_after_braces(stack[0])\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nsympy/parsing/mathematica.py:909: in _parse_after_braces\n    raise SyntaxError(\"unable to create a single AST for the expression\")\nE   SyntaxError: unable to create a single AST for the expression\n                                DO *NOT* COMMIT!                                \n=========================== short test summary info ============================\nFAILED sympy/parsing/tests/test_mathematica.py::test_mathematica - SyntaxErro...\nFAILED sympy/parsing/tests/test_mathematica.py::test_parser_mathematica_tokenizer\n2 failed, 1 passed, 5 warnings in 0.31s",
+        "summary": "1 passed, 2 failed, 0 errors (2.695s)"
+      },
+      "after": {
+        "passed": true,
+        "tests_run": 3,
+        "passed_count": 3,
+        "failed_count": 0,
+        "error_count": 0,
+        "duration_seconds": 2.708,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "...                                                                      [100%]\n3 passed, 9 warnings in 0.33s",
+        "summary": "3 passed, 0 failed, 0 errors (2.708s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "sympy/parsing/mathematica.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 43
+    },
+    {
+      "id": "sympy__sympy-24152",
+      "url": "swt-bench-lite:sympy__sympy-24152",
+      "verdict": "reproduced",
+      "python": "3.15",
+      "before": {
+        "passed": false,
+        "tests_run": 8,
+        "passed_count": 7,
+        "failed_count": 1,
+        "error_count": 0,
+        "duration_seconds": 3.066,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "...F....                                                                 [100%]\n=================================== FAILURES ===================================\n__________________________ test_tensor_product_expand __________________________\nsympy/physics/quantum/tests/test_tensorproduct.py:48: in test_tensor_product_expand\n    assert TP(A-B, B-A).expand(tensorproduct=True) == \\\nE   assert -AxA + AxB - Bx(-A + B) == (((AxB - AxA) - BxB) + BxA)\nE    +  where -AxA + AxB - Bx(-A + B) = expand(tensorproduct=True)\nE    +    where expand = (A - B)x(-A + B).expand\nE    +      where (A - B)x(-A + B) = TP((A - B), (B - A))\nE    +  and   AxB = TP(A, B)\nE    +  and   AxA = TP(A, A)\nE    +  and   BxB = TP(B, B)\nE    +  and   BxA = TP(B, A)\n                                DO *NOT* COMMIT!                                \n=========================== short test summary info ============================\nFAILED sympy/physics/quantum/tests/test_tensorproduct.py::test_tensor_product_expand\n1 failed, 7 passed, 6 warnings in 0.44s",
+        "summary": "7 passed, 1 failed, 0 errors (3.066s)"
+      },
+      "after": {
+        "passed": true,
+        "tests_run": 8,
+        "passed_count": 8,
+        "failed_count": 0,
+        "error_count": 0,
+        "duration_seconds": 2.782,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "........                                                                 [100%]\n8 passed, 5 warnings in 0.42s",
+        "summary": "8 passed, 0 failed, 0 errors (2.782s)"
+      },
+      "syntax_after": {
+        "passed": true,
+        "checked_files": [
+          "sympy/physics/quantum/tensorproduct.py"
+        ],
+        "errors": [],
+        "summary": "All syntax checks passed"
+      },
+      "seconds": 45
+    },
+    {
+      "id": "sympy__sympy-24909",
+      "url": "swt-bench-lite:sympy__sympy-24909",
+      "verdict": "setup_error",
+      "python": "3.12",
+      "before": {
+        "passed": false,
+        "tests_run": 0,
+        "passed_count": 0,
+        "failed_count": 0,
+        "error_count": 1,
+        "duration_seconds": 0,
+        "dependency_manager": "pip (docker, wheels only)",
+        "output": "./pyproject.toml does not declare its dependencies statically; Docker mode installs only declared wheels and never runs a project's build scripts with network access.",
+        "summary": "Dependency setup failed (pip (docker, wheels only))",
+        "setup_error": true,
+        "python_path": "/workspace/.patchwork-venv/bin/python"
+      },
+      "after": null,
+      "syntax_after": null,
+      "seconds": 3
+    }
+  ]
+}
