@@ -7,3 +7,6 @@ node_modules/
 dist/
 .vite/
 .output/
+
+# bot bench results can hold unreported findings: they stay in the private runner
+bench/results/bot-*
