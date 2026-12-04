@@ -50,10 +50,18 @@ def submit(path, log: list[dict], github, *, op: str, repo: str, fp: str, title:
     done = next((e for e in log if e["type"] == "WriteConfirmed" and e["key"] == m), None)
     if done:
         return {"ok": True, "url": done["data"]["url"], "reused": True}
+    ts = now.isoformat(timespec="seconds")
+    # Ask GitHub even with no intent on record: a rolled-back log (state commit never pushed)
+    # forgets writes that did land, and only the marker remembers them.
+    found = github.find(repo, m)
+    if found:
+        url, number = found
+        events.append(path, log, "WriteConfirmed", m, {"op": op, "repo": repo, "fp": fp, "title": title, **extra,
+                                                       "url": url, "number": number}, ts=ts)
+        return {"ok": True, "url": url, "reused": True}
     ok, reason = policy.may_submit(events.project(log), repo, now)
     if not ok:
         return {"ok": False, "reason": reason}
-    ts = now.isoformat(timespec="seconds")
     if not any(e["type"] == "WriteIntent" and e["key"] == m for e in log):
         events.append(path, log, "WriteIntent", m, {"op": op, "repo": repo, "fp": fp, "title": title, **extra}, ts=ts)
     url, number = github.create(op, repo, title, f"{body}\n\n{m}\n")
