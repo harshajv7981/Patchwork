@@ -90,6 +90,12 @@ SANDBOX <checkout> [--changed F ...] [--tests T ...]
 # exit 0 = passed, 1 = failed, 2 = setup error (deps couldn't be installed)
 ```
 
+**Sandbox-only rule.** Never run, import or install anything from the audited repo on the host:
+no `python script.py`, `python -c "import pkg"`, `pip install`, its console scripts or its
+tests. All execution of the repo's code goes through `SANDBOX`. The host's environment holds
+the operator's GitHub token, and a hostile repo would read it. Reading files is fine. Copy
+this rule word for word into every subagent prompt you write (lenses and cold review).
+
 ## The `run` cycle
 
 1. `watch` (below). Answering maintainers who already engaged matters more than new work.
@@ -190,7 +196,7 @@ run it through dedupe (step 4) and prove (step 5) as if it were new. Only run th
 below if none of the deferred findings survive.
 
 Check trust with `S repo <repo>`. Spawn the lenses as **parallel subagents** (Agent
-tool), each told the repo path and its lens. Subagents read cold, which is the point: no
+tool), each told the repo path, its lens and the sandbox-only rule. Subagents read cold, which is the point: no
 shared assumptions.
 
 - **Bug hunter (always).** Find defects reachable through the public API: wrong results,
@@ -262,7 +268,7 @@ case, and a sketch of the API. No code goes upstream unless a maintainer asks.
 ### 6. Cold review
 
 Spawn a fresh subagent that has seen none of the above. Give it the finding, the test,
-the diff and the sandbox output, and ask: Is this a real bug that users would hit? Does
+the diff, the sandbox output and the sandbox-only rule, and ask: Is this a real bug that users would hit? Does
 the test reproduce it for the right reason? Is the fix minimal and correct, with no
 behaviour change elsewhere? Would a busy maintainer merge it? It must answer
 `PASS / REVISE / BLOCK` with a reason. Only `PASS` proceeds, at any confidence level:
