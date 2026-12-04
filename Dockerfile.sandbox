@@ -8,6 +8,7 @@ RUN pip install --no-cache-dir pytest flake8 mypy \
         && pip install --no-cache-dir pytest flake8 mypy \
         && apt-get purge -y --auto-remove gcc libc6-dev && rm -rf /var/lib/apt/lists/*)
 
-RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+# curl: repo tools shell out to it (ai-job-search#744); tests still run with no network
+RUN apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /workspace
