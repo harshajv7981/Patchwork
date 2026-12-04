@@ -7,7 +7,7 @@ For each case in bench/cases/<set>: fetch the repo at its base commit, apply the
 and run the test files (they must FAIL), then apply the fix patch and run them again (they
 must PASS). Writes bench/results/<set>-<UTC time>.json and prints a summary.
 
-Verdicts: reproduced, test_passes_before, fails_after_fix, setup_error, no_tests,
+Verdicts: reproduced, test_passes_before, errors_before, fails_after_fix, setup_error, no_tests,
 apply_failed, unsupported (no pytest-named test file).
 Needs: git, docker, built patchwork-sandbox images. Run with the Patchwork venv's python.
 """
@@ -35,6 +35,8 @@ def verdict(before: dict, after: dict | None) -> str:
         return "no_tests"
     if before.get("passed"):
         return "test_passes_before"
+    if not before["tests"].get("failed_count"):  # import/collection errors only: the test never ran
+        return "errors_before"
     if after is None or after.get("setup_error"):
         return "setup_error"
     return "reproduced" if after.get("passed") else "fails_after_fix"
@@ -79,7 +81,8 @@ def run_case(case: dict, dep_timeout: int) -> dict:
             changed = [l[6:] for l in case["fix_patch"].splitlines() if l.startswith("+++ b/") and l.endswith(".py")]
             after = sandbox(repo, case["test_files"], changed, dep_timeout)
         return {**result, "verdict": verdict(before, after), "python": before.get("python"),
-                "before": before.get("tests"), "after": (after or {}).get("tests")}
+                "before": before.get("tests"), "after": (after or {}).get("tests"),
+                "syntax_after": (after or {}).get("syntax")}  # a failed syntax check also fails the case
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

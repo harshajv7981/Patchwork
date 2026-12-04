@@ -26,8 +26,9 @@ diff --git a/tests/test_mod.py b/tests/test_mod.py
 """
 
 
-def report(passed, tests_run=1, setup_error=False):
-    return {"passed": passed, "setup_error": setup_error, "tests": {"tests_run": tests_run}}
+def report(passed, tests_run=1, setup_error=False, failed=None):
+    failed = (0 if passed else 1) if failed is None else failed
+    return {"passed": passed, "setup_error": setup_error, "tests": {"tests_run": tests_run, "failed_count": failed}}
 
 
 class BenchTests(unittest.TestCase):
@@ -47,6 +48,7 @@ class BenchTests(unittest.TestCase):
         self.assertEqual(verdict(report(False, setup_error=True), None), "setup_error")
         self.assertEqual(verdict(report(False, tests_run=0), None), "no_tests")
         self.assertEqual(verdict(report(False), report(False, setup_error=True)), "setup_error")
+        self.assertEqual(verdict(report(False, failed=0), None), "errors_before")
 
     def test_bugsinpy_info_and_patch_files(self):
         info = _info('python_version="3.8.3"\nbuggy_commit_id="26c9"\ntest_file="a/test_x.py;b/test_y.py"')
