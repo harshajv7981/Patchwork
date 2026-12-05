@@ -340,6 +340,14 @@ Run `S check <repo>` immediately before any write; if it refuses, stop.
 Always save the fix first as `$PATCHWORK_BOT_HOME/patches/<repo-slug>-<short-title>.patch`
 (`git diff` including the new test).
 
+**Forks.** Whenever a step below forks, turn the fork's Actions off before the first push:
+`gh api -X PUT repos/<fork>/actions/permissions -F enabled=false` (`<fork>` is the
+`owner/name` that `gh repo fork` reports). Run it on every submission that pushes to a fork,
+not only new ones; it's idempotent. The upstream repo runs the PR's CI. Workflows copied
+into the fork only fail, or queue forever and get cancelled, and each one emails the
+operator (vscode's and ai-job-search's did). If the call is refused (403), carry on and list
+the fork under "needs you" so the operator turns Actions off by hand.
+
 - **Draft-gated repo (step 1) → draft PR only, whatever the trust status or fix size.**
   Fork, push `fix/<short-slug>`, and `gh pr create --draft` with the **PR template** (and the
   repo's own PR template, if it has one). Don't open an issue: an issue is public at once,
