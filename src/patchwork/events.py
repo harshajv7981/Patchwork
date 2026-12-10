@@ -20,8 +20,13 @@ class ChainError(ValueError):
     pass
 
 
+# One encoder for every hash: json.dumps builds a new one per call, which is a third of a replay.
+_CANON = json.JSONEncoder(sort_keys=True, separators=(",", ":")).encode
+FIELDS = ("seq", "ts", "type", "key", "data", "prev")
+
+
 def _hash(body: dict) -> str:
-    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return hashlib.sha256(_CANON(body).encode()).hexdigest()
 
 
 def now() -> str:
@@ -30,16 +35,31 @@ def now() -> str:
 
 def load(path: Path) -> list[dict]:
     try:
-        lines = Path(path).read_text().splitlines()
+        text = Path(path).read_text()
     except FileNotFoundError:
         return []
-    log, prev = [], GENESIS
-    for n, line in enumerate(lines, 1):
+    lines = text.splitlines()
+    parsed = None
+    # One parse for the whole log is several times faster than one per line. It is only used when
+    # every line is a single object, so a line can never borrow text from its neighbour.
+    if all(line[:1] == "{" and line[-1:] == "}" for line in lines):
         try:
-            e = json.loads(line)
-            body = {k: e[k] for k in ("seq", "ts", "type", "key", "data", "prev")}
-            ok = len(e) == 7 and e["seq"] == n and e["prev"] == prev and _hash(body) == e["hash"]
-        except (ValueError, KeyError, TypeError):
+            parsed = json.loads("[" + ",".join(lines) + "]")
+        except ValueError:
+            pass
+    if parsed is None or len(parsed) != len(lines):
+        parsed = []
+        for line in lines:
+            try:
+                parsed.append(json.loads(line))
+            except ValueError:
+                parsed.append(None)
+    log, prev = [], GENESIS
+    for n, e in enumerate(parsed, 1):
+        try:
+            ok = (len(e) == 7 and e["seq"] == n and e["prev"] == prev
+                  and _hash({k: e[k] for k in FIELDS}) == e["hash"])
+        except (KeyError, TypeError):
             ok = False
         if not ok:
             raise ChainError(f"{path}:{n}: hash chain broken; refusing the log")
