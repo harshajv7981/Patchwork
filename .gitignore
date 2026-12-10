@@ -10,3 +10,5 @@ dist/
 
 # bot bench results can hold unreported findings: they stay in the private runner
 bench/results/bot-*
+# env results list the bot's discovered repos: they stay in the private runner too
+bench/results/env-*
