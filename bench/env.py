@@ -74,7 +74,10 @@ def env_case(name: str, sha: str | None, test: str | None, rng: random.Random, d
         verdict = ("setup_error" if report.get("setup_error") else "no_tests_collected" if not tests.get("tests_run")
                    else "ok" if report.get("passed") else "tests_fail")
         return {**result, "verdict": verdict, "python": report.get("python"), "tests_run": tests.get("tests_run"),
-                "failed_count": tests.get("failed_count"), "reason": str(report.get("reason") or "")[-300:]}
+                "failed_count": tests.get("failed_count"),
+                # setup errors explain themselves in tests.summary/output, sandbox.py crashes in reason
+                "reason": " | ".join(str(x) for x in (report.get("reason"), tests.get("summary"),
+                                                      str(tests.get("output") or "")[-400:]) if x)[-600:]}
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
