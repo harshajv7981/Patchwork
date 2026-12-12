@@ -24,7 +24,7 @@ class Recipe(unittest.TestCase):
                               '[project.optional-dependencies]\ntest=["pytest"]\ndocs=["sphinx"]\n'
                               '[dependency-groups]\ndev=["ruff"]\n[tool.pytest.ini_options]\nasyncio_mode="auto"\n',
             "requirements-dev.txt": "hypothesis\n", "requirements-docs.txt": "sphinx\n",
-            ".github/workflows/ci.yml": "run: |\n  sudo apt-get install -y libgeos-dev\n  pip install -e .[test] ${{ x }}\n"
+            ".github/workflows/ci.yml": "run: |\n  sudo apt-get install -y libgeos-dev\n  pip install -e .[test] ${{ x }}\n  pip install flag-gems-cpp-__VENDOR__\n"
                                          "  python -m pip install --upgrade tox\n"}))
         self.assertEqual(r.python, "3.13")
         names = [s.name for s in r.steps]

@@ -59,9 +59,11 @@ def store(image: str, local: str, variant: dict) -> None:
 
 
 def drop(images: list[str]) -> None:
-    """Untag the work-in-progress images; layers the cached image uses stay."""
+    """Remove the work-in-progress images, newest first: a docker commit chain only frees a
+    parent once its child is gone (oldest first just untags them and leaves dangling layers).
+    Layers the cached image uses stay."""
     if images:
-        sandbox.docker("rmi", *images)
+        sandbox.docker("rmi", *reversed(images))
 
 
 def failed_recently(log: list[dict], repo: str, recipe_hash: str, now: datetime) -> bool:

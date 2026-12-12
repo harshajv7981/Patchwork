@@ -131,7 +131,7 @@ def ci_pip(texts: list[str], checkout: Path) -> list[str]:
         for m in re.finditer(r"^[ \t-]*(?:run:\s*)?(?:sudo\s+)?(?:python3?\s+-m\s+|uv\s+)?pip3?\s+install\s+([^\n&|;#]+)",
                              t, re.M):
             raw = m.group(1).strip().rstrip("\\").split()
-            if re.search(r"[$`{}]", m.group(1)):
+            if re.search(r"[$`{}]|__[A-Z]+__", m.group(1)):
                 continue
             args, ok, i = [], True, 0
             while i < len(raw):
