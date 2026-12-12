@@ -105,7 +105,10 @@ def env_case_v2(name: str, sha: str | None, test: str | None, rng: random.Random
         result["test"] = test = test or pick_test(repo, rng)
         if not test:
             return {**result, "verdict": "no_test_files"}
-        cold = env.build(name, repo, test, propose=propose, step_timeout=600)
+        try:
+            cold = env.build(name, repo, test, propose=propose, step_timeout=600)
+        except Exception as e:  # one repo's docker failure must not end the whole bench
+            return {**result, "verdict": "setup_error", "reason": f"{type(e).__name__}: {e}"[:500]}
         v = cold.pop("verify", {})
         limited = any(a.get("stopped") == "usage_limit" for a in cold.get("agent", []))
         verdict = ("ok" if v.get("ok") else "agent_limited" if limited
@@ -184,7 +187,7 @@ def main() -> int:
         start = time.monotonic()
         r = env_case_v2(name, sha, test, rng, propose) if args.v2 else env_case(name, sha, test, rng, args.dep_timeout)
         r["seconds"] = round(time.monotonic() - start)
-        print(f"{r['verdict']:<20} {r['seconds']:>4}s  {name}", flush=True)
+        print(f"{r['verdict']:<20} {r['seconds']:>4}s  {name}  {r.get('reason', '')[:80]}", flush=True)
         results.append(r)
 
     summary = summarize(results, pool_size)

@@ -60,6 +60,14 @@ def ensure_proxy() -> None:
     docker("network", "connect", NETWORK, PROXY)
 
 
+def proxy_host() -> list[str]:
+    """--add-host for the proxy: gVisor's netstack can't reach Docker's embedded DNS
+    (127.0.0.11 is an iptables redirect on the host), so name the proxy in /etc/hosts."""
+    ip = docker("inspect", "-f", f'{{{{(index .NetworkSettings.Networks "{NETWORK}").IPAddress}}}}',
+                PROXY).stdout.decode().strip()
+    return ["--add-host", f"{PROXY}:{ip}"] if ip else []
+
+
 def _env(pairs: dict[str, str]) -> list[str]:
     return [f"{k}={v}" for k, v in pairs.items()]
 
@@ -87,7 +95,7 @@ def build_step(image: str, command: str, cache_volume: str, root: bool = False,
     who = ["--user", "0:0", "--cap-drop", "ALL", *[a for c in ROOT_CAPS for a in ("--cap-add", c)]] if root \
         else ["--user", USER, "--cap-drop", "ALL"]
     # env goes on the command line, not `-e`, so `docker commit` never bakes the proxy into the image
-    cmd = ["run", "--name", name, f"--runtime={runtime_name()}", *LIMITS, *who, "--network", NETWORK,
+    cmd = ["run", "--name", name, f"--runtime={runtime_name()}", *LIMITS, *who, "--network", NETWORK, *proxy_host(),
            "--tmpfs", "/tmp:exec,size=4g", *mounts, "-w", "/work", image,
            "env", *_env(env), "bash", "-c", command]
     try:
@@ -128,14 +136,13 @@ def run_test(image: str, script: str, timeout: float = 600) -> tuple[int, str]:
 def checkout_image(base: str, checkout: Path) -> str:
     """`base` plus the checkout at /work, owned by the sandbox user, as a new image."""
     name = f"pw-c-{uuid.uuid4().hex[:12]}"
-    if docker("create", "--name", name, base).returncode:
-        raise RuntimeError(f"cannot create a container from {base}")
     try:
-        tar = subprocess.run(["tar", "-C", str(checkout), "--owner=1000", "--group=1000", "-cf", "-", "."],
-                             capture_output=True, check=True).stdout
-        r = docker("cp", "-a", "-", f"{name}:/work", input=tar)
+        tar = subprocess.run(["tar", "-C", str(checkout), "-cf", "-", "."], capture_output=True, check=True).stdout
+        # untar inside the container: `docker cp` rejects repos whose symlinks point outside them
+        r = docker("run", "-i", "--name", name, "--network", "none", "--user", USER, "--cap-drop", "ALL",
+                   base, "tar", "-C", "/work", "--no-same-owner", "-xf", "-", input=tar)
         if r.returncode:
-            raise RuntimeError(f"docker cp failed: {r.stderr.decode()[-300:]}")
+            raise RuntimeError(f"checkout copy failed: {r.stderr.decode()[-300:]}")
         tag = f"pw-env-wip:{name[5:]}"
         r = docker("commit", "--change", 'CMD ["bash"]', name, tag)
         if r.returncode:
