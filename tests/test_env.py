@@ -122,5 +122,14 @@ class FailTTL(unittest.TestCase):
         self.assertFalse(cache.failed_recently([e, built], "o/r", "h", now))
 
 
+
+class Variants(unittest.TestCase):
+    def test_cwds(self):
+        cwds = lambda sub, f: list(dict.fromkeys(v["cwd"] for v in env.variants(sub, f)))
+        self.assertEqual(cwds("", "datastore/tests/test_x.py"), ["", "datastore"])
+        self.assertEqual(cwds("api", "api/tests/unit/x.py"), ["", "api"])
+        self.assertEqual(cwds("", "tests/x.py"), [""])
+
+
 if __name__ == "__main__":
     unittest.main()

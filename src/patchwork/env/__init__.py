@@ -73,10 +73,13 @@ def parse_verify(out: str) -> dict:
             "out": (collect_out[-2000:] + "\n" + m.group(4))[-4000:]}
 
 
-def variants(subdir: str) -> list[dict]:
+def variants(subdir: str, test_file: str = "") -> list[dict]:
     """Ways to run the file: from the repo root, then from its own project dir in a monorepo
-    (tests that import `tests.helpers` expect that cwd), each with and without the ini addopts."""
-    cwds = [""] + ([subdir] if subdir else [])
+    (tests that import `tests.helpers` expect that cwd), then from the folder that holds its
+    `tests` package, each with and without the ini addopts."""
+    parts = Path(test_file).parts
+    top = next((str(Path(*parts[:i])) for i, p in enumerate(parts) if p in ("tests", "test") and i), "")
+    cwds = list(dict.fromkeys(["", *(c for c in (subdir, top) if c)]))
     return [{"cwd": c, "args": a} for c in cwds for a in ([], ["-o", "addopts="])]
 
 
@@ -84,7 +87,7 @@ def verify(image: str, test_file: str, variant: dict | None = None, subdir: str 
     """Run the sampled file with no network. Without a known variant, try the next way to run
     it while nothing is collected (a collection error or a usage error), and keep the best."""
     best: dict = {}
-    for v in [variant] if variant else variants(subdir):
+    for v in [variant] if variant else variants(subdir, test_file):
         rel = str(Path(test_file).relative_to(v["cwd"])) if v["cwd"] else test_file
         args = " ".join(quote(a) for a in [v["cwd"], rel, *v["args"]])
         rc, out = sandbox.run_test(image, f"bash -c {quote(VERIFY)} _ {args}")
