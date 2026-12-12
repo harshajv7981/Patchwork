@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Env success of the current skill on discovered repos: the Phase 0 number Phase 2 must beat.
+
+  env.py --discover FILE [FILE ...] [--count 50] [--seed 0] [--dep-timeout 300]
+  env.py --repos FILE   # re-run a previous result's repos at the same commits (Phase 2 reuses this)
+
+Pools the `eligible` repos of the given discover.py outputs, samples --count of them, and for
+each does what the skill's step 2 (baseline) does: shallow-clone the default branch, pick one
+small test file, and run `sandbox.py <checkout> --tests <file>` once. The plan's definition of
+env success is "tests collected and a sampled file passing"; both rates are reported.
+
+Verdicts: ok (collected and the file passed), tests_fail (collected, the file failed),
+no_tests_collected, setup_error, no_test_files, clone_failed.
+Writes bench/results/env-<UTC time>.json with every repo's commit and test file, so a later
+run can replay exactly the same 50 with --repos. Needs git, docker, the sandbox images.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from build_history import is_test_file
+from check import BENCH, SANDBOX, git
+
+SMALL = 20_000  # bytes; the skill asks for "one or two small test files"
+
+
+def pool(files: list[Path]) -> list[str]:
+    repos: list[str] = []
+    for f in files:
+        data = json.loads(f.read_text())
+        for e in data.get("eligible", []) if isinstance(data, dict) else []:
+            if e["repo"] not in repos:
+                repos.append(e["repo"])
+    return repos
+
+
+def pick_test(repo: Path, rng: random.Random) -> str | None:
+    files = git(repo, "ls-files").stdout.splitlines()
+    tests = sorted(f for f in files if is_test_file(f) and (repo / f).is_file())
+    small = [f for f in tests if (repo / f).stat().st_size <= SMALL] or tests
+    return rng.choice(small) if small else None
+
+
+def env_case(name: str, sha: str | None, test: str | None, rng: random.Random, dep_timeout: int) -> dict:
+    result = {"repo": name, "sha": sha, "test": test}
+    work = Path(tempfile.mkdtemp(prefix="pw-env-"))
+    try:
+        repo = work / "repo"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        git(repo, "remote", "add", "origin", f"https://github.com/{name}.git")
+        if git(repo, "fetch", "-q", "--depth", "1", "origin", sha or "HEAD").returncode \
+                or git(repo, "checkout", "-q", "FETCH_HEAD").returncode:
+            return {**result, "verdict": "clone_failed"}
+        result["sha"] = git(repo, "rev-parse", "HEAD").stdout.strip()
+        result["test"] = test = test or pick_test(repo, rng)
+        if not test:
+            return {**result, "verdict": "no_test_files"}
+        run = subprocess.run([sys.executable, str(SANDBOX), str(repo), "--dep-timeout", str(dep_timeout),
+                              "--tests", test], capture_output=True, text=True)
+        try:
+            report = json.loads(run.stdout)
+        except json.JSONDecodeError:
+            report = {"setup_error": True, "reason": (run.stdout + run.stderr)[-500:]}
+        tests = report.get("tests") or {}
+        verdict = ("setup_error" if report.get("setup_error") else "no_tests_collected" if not tests.get("tests_run")
+                   else "ok" if report.get("passed") else "tests_fail")
+        return {**result, "verdict": verdict, "python": report.get("python"), "tests_run": tests.get("tests_run"),
+                "failed_count": tests.get("failed_count"),
+                # setup errors explain themselves in tests.summary/output, sandbox.py crashes in reason
+                "reason": " | ".join(str(x) for x in (report.get("reason"), tests.get("summary"),
+                                                      str(tests.get("output") or "")[-400:]) if x)[-600:]}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def summarize(results: list[dict], pool_size: int | None) -> dict:
+    counts: dict[str, int] = {}
+    for r in results:
+        counts[r["verdict"]] = counts.get(r["verdict"], 0) + 1
+    n = len(results) or 1
+    collected = counts.get("ok", 0) + counts.get("tests_fail", 0)
+    return {"total": len(results), "pool": pool_size, "verdicts": counts,
+            "env_success": counts.get("ok", 0), "env_success_rate": round(counts.get("ok", 0) / n, 3),
+            "collected_rate": round(collected / n, 3), "minutes": round(sum(r["seconds"] for r in results) / 60, 1)}
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    src = p.add_mutually_exclusive_group(required=True)
+    src.add_argument("--discover", nargs="+", type=Path)
+    src.add_argument("--repos", type=Path, help="an earlier env-*.json: same repos, commits and test files")
+    p.add_argument("--count", type=int, default=50)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--dep-timeout", type=int, default=300)
+    args = p.parse_args()
+
+    rng = random.Random(args.seed)
+    if args.repos:
+        plan = [(c["repo"], c["sha"], c["test"]) for c in json.loads(args.repos.read_text())["cases"]]
+        pool_size = None
+    else:
+        repos = pool(args.discover)
+        pool_size = len(repos)
+        if pool_size < args.count:
+            print(f"only {pool_size} discovered repos; measuring all of them", flush=True)
+        plan = [(r, None, None) for r in rng.sample(repos, min(args.count, pool_size))]
+
+    results = []
+    for name, sha, test in plan:
+        start = time.monotonic()
+        r = env_case(name, sha, test, rng, args.dep_timeout)
+        r["seconds"] = round(time.monotonic() - start)
+        print(f"{r['verdict']:<20} {r['seconds']:>4}s  {name}", flush=True)
+        results.append(r)
+
+    summary = summarize(results, pool_size)
+    print(json.dumps(summary))
+    out = BENCH / "results" / f"env-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(json.dumps({"summary": summary, "seed": args.seed, "cases": results}, indent=2) + "\n")
+    print(f"wrote {out.relative_to(BENCH.parent)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

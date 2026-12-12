@@ -1,4 +1,6 @@
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -6,6 +8,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
 from build_history import negatives, split_diff  # noqa: E402
 from build_external import _info, files_in  # noqa: E402
 from check import regressions, summarize, verdict  # noqa: E402
+import bot  # noqa: E402
+import env  # noqa: E402
 
 DIFF = """diff --git a/docs/changelog.md b/docs/changelog.md
 --- a/docs/changelog.md
@@ -67,6 +71,26 @@ class BenchTests(unittest.TestCase):
         self.assertEqual(regressions(runs, [], "negative"), ["a: false proof"])
         self.assertEqual(summarize(runs)["env_ok"], 1)
         self.assertEqual(summarize(runs)["minutes_per_reproduced"], 2.0)
+
+    def test_bot_negative_set_scores_false_proofs(self):
+        f = lambda *vs: [{"verdict": v} for v in vs]
+        self.assertEqual(bot.score([], False, True), "rejected")
+        self.assertEqual(bot.score(f("test_passes_before"), False, True), "false_proof")
+        self.assertEqual(bot.score(f("reproduced", "fails_after_fix"), False, True), "false_proof")
+        self.assertEqual(bot.score(f("reproduced"), False, True), "other_bug")
+        self.assertEqual(bot.score(f("setup_error"), False, True), "replay_failed")
+        self.assertEqual(bot.score([], True, True), "bot_failed")
+        self.assertEqual(bot.score(f("reproduced"), False, False), "found")
+
+    def test_env_pool_and_rates(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = Path(d, "a.json"), Path(d, "b.json")
+            a.write_text(json.dumps({"eligible": [{"repo": "o/x"}, {"repo": "o/y"}], "skipped": []}))
+            b.write_text(json.dumps({"eligible": [{"repo": "o/y"}, {"repo": "o/z"}]}))
+            self.assertEqual(env.pool([a, b]), ["o/x", "o/y", "o/z"])
+        runs = [{"verdict": v, "seconds": 30} for v in ("ok", "tests_fail", "setup_error", "ok")]
+        s = env.summarize(runs, 38)
+        self.assertEqual((s["env_success"], s["env_success_rate"], s["collected_rate"]), (2, 0.5, 0.75))
 
 
 if __name__ == "__main__":
