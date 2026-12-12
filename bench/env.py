@@ -4,6 +4,8 @@
   env.py --discover FILE [FILE ...] [--count 50] [--seed 0] [--dep-timeout 300]
   env.py --repos FILE   # re-run a previous result's repos at the same commits (Phase 2 reuses this)
   env.py --repos FILE --v2 [--agent] [--only REPO ...]   # the Phase 2 env layer on the same repos
+  env.py --repos FILE --v2 --shard 2/5                     # every 5th repo from the 3rd (parallel jobs)
+  env.py --merge FILE ...                                   # one summary for the shards' results
 
 Pools the `eligible` repos of the given discover.py outputs, samples --count of them, and for
 each does what the skill's step 2 (baseline) does: shallow-clone the default branch, pick one
@@ -158,13 +160,19 @@ def main() -> int:
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--discover", nargs="+", type=Path)
     src.add_argument("--repos", type=Path, help="an earlier env-*.json: same repos, commits and test files")
+    src.add_argument("--merge", nargs="+", type=Path, help="print one summary for several env-*.json (shards)")
     p.add_argument("--count", type=int, default=50)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--dep-timeout", type=int, default=300)
     p.add_argument("--v2", action="store_true", help="build with the Phase 2 env layer (src/patchwork/env)")
     p.add_argument("--agent", action="store_true", help="with --v2: env agent fallback via the Claude CLI")
     p.add_argument("--only", nargs="+", help="only these repos (e.g. the agent_limited ones after a reset)")
+    p.add_argument("--shard", default="0/1", help="i/n: every n-th repo from the i-th, for parallel jobs")
     args = p.parse_args()
+    if args.merge:
+        cases = [c for f in args.merge for c in json.loads(f.read_text())["cases"]]
+        print(json.dumps(summarize(cases, None), indent=2))
+        return 0
     propose = None
     if args.agent:
         from patchwork.env.agent import propose_claude as propose
@@ -182,8 +190,10 @@ def main() -> int:
 
     if args.only:
         plan = [c for c in plan if c[0] in args.only]
+    i, n = map(int, args.shard.split("/"))
+    plan = plan[i::n]
     results = []
-    out = BENCH / "results" / f"env-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
+    out = BENCH / "results" / f"env-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}{'' if n == 1 else f'-{i}of{n}'}.json"
     out.parent.mkdir(exist_ok=True)
     for name, sha, test in plan:
         start = time.monotonic()
