@@ -132,7 +132,10 @@ def fixup(out: str, checkout: Path, done: set[str]) -> str | None:
 
 
 def build(repo: str, checkout: Path, test_file: str, *, propose: Callable[[str], str] | None = None,
-          max_agent_steps: int = 12, base: str = BASE_IMAGE, step_timeout: float = 900) -> dict:
+          max_agent_steps: int = 12, base: str = BASE_IMAGE, step_timeout: float = 900,
+          budget: float = 1800) -> dict:
+    """`budget` caps the recipe steps' total time: past it, the remaining install steps are skipped
+    (a Rust or C++ project compiled from source can take an hour per attempt)."""
     t0 = time.monotonic()
     checkout = Path(checkout)
     rec = recipe.resolve(checkout, test_file)
@@ -162,8 +165,13 @@ def build(repo: str, checkout: Path, test_file: str, *, propose: Callable[[str],
         failed_required = None
         for s in rec.steps:
             st = time.monotonic()
+            ok, alt = False, s.alternatives[0]
             for alt in s.alternatives:
-                ok, out, image = step(image, alt, volume, wip, root=s.root, timeout=step_timeout)
+                left = budget - (time.monotonic() - t0)
+                if left < 60 and s.name != "pytest":
+                    out = "skipped: build time budget used up"
+                    break
+                ok, out, image = step(image, alt, volume, wip, root=s.root, timeout=min(step_timeout, max(left, 300)))
                 if ok:
                     break
             result["steps"].append({"name": s.name, "command": alt, "ok": ok,

@@ -183,18 +183,19 @@ def main() -> int:
     if args.only:
         plan = [c for c in plan if c[0] in args.only]
     results = []
+    out = BENCH / "results" / f"env-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
+    out.parent.mkdir(exist_ok=True)
     for name, sha, test in plan:
         start = time.monotonic()
         r = env_case_v2(name, sha, test, rng, propose) if args.v2 else env_case(name, sha, test, rng, args.dep_timeout)
         r["seconds"] = round(time.monotonic() - start)
         print(f"{r['verdict']:<20} {r['seconds']:>4}s  {name}  {r.get('reason', '')[:80]}", flush=True)
         results.append(r)
+        # rewritten after every repo, so a run cut off by a job timeout still leaves its results
+        out.write_text(json.dumps({"summary": summarize(results, pool_size), "seed": args.seed,
+                                   "cases": results}, indent=2) + "\n")
 
-    summary = summarize(results, pool_size)
-    print(json.dumps(summary))
-    out = BENCH / "results" / f"env-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
-    out.parent.mkdir(exist_ok=True)
-    out.write_text(json.dumps({"summary": summary, "seed": args.seed, "cases": results}, indent=2) + "\n")
+    print(json.dumps(summarize(results, pool_size)))
     print(f"wrote {out.relative_to(BENCH.parent)}")
     return 0
 
