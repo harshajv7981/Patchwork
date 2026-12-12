@@ -83,6 +83,18 @@ class LogTests(unittest.TestCase):
             with self.assertRaises(events.ChainError, msg=kind):
                 events.load(self.path)
 
+    def test_layout_changes_are_refused_too(self):
+        log = []
+        for n in range(5):
+            events.append(self.path, log, "WriteIntent", f"k{n}", {"n": n})
+        good = self.path.read_text().splitlines()
+        for lines in (good[:1] + [good[1] + "," + good[2]] + good[3:],  # two events on one line
+                      good[:2] + [""] + good[2:],                        # a blank line
+                      good[:2] + [good[2][:-1], "}"] + good[3:]):        # one event split over two lines
+            self.path.write_text("\n".join(lines) + "\n")
+            with self.assertRaises(events.ChainError):
+                events.load(self.path)
+
     def test_imported_snapshot_projects_back_to_itself(self):
         state = random_state(random.Random(3))
         events.append(self.path, [], "Imported", "state.json", state)
