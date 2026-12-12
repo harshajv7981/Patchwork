@@ -170,8 +170,8 @@ def build(repo: str, checkout: Path, test_file: str, *, propose: Callable[[str],
                                     "seconds": round(time.monotonic() - st, 1),
                                     **({} if ok else {"tail": out[-1500:]})})
             if not ok and not s.optional:
-                failed_required = s.name
-                if s.name != "project":  # an uninstallable project can still be tested from source
+                failed_required = failed_required or s.name
+                if s.name == "pytest":  # an uninstallable project can still be tested from source
                     break
         v = verify(image, test_file, subdir=rec.subdir)
         done: set[str] = set()
