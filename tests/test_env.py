@@ -85,6 +85,9 @@ class Agent(unittest.TestCase):
         self.assertEqual(agent.command("Try this:\n```bash\nuv pip install numpy\n```\n"), "uv pip install numpy")
         self.assertIsNone(agent.command("GIVEUP"))
         self.assertEqual(agent.command("uv pip install x"), "uv pip install x")
+        markup = ('<invoke name="bash">\n<parameter name="command">cd /work && ls</parameter>\n</invoke>\n\n'
+                  '<invoke name="bash">\n<parameter name="command">git status</parameter>\n</invoke>')
+        self.assertEqual(agent.command(markup), "cd /work && ls")
 
     def test_rollback_and_stop(self):
         """A failing command keeps the old image; the loop stops once the test passes."""

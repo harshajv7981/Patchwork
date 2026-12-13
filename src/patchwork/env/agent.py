@@ -86,6 +86,8 @@ def command(reply: str) -> str | None:
     if re.fullmatch(r"\s*GIVEUP\.?\s*", reply):
         return None
     m = re.search(r"```(?:bash|sh|shell)?\n(.*?)```", reply, re.S)
+    # with no tools the model sometimes still writes tool-call markup: take its first command
+    m = m or re.search(r'<parameter name="command">(.*?)</parameter>', reply, re.S)
     cmd = (m.group(1) if m else reply).strip()
     return cmd or None
 
