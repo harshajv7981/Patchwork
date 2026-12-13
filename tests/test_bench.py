@@ -91,6 +91,12 @@ class BenchTests(unittest.TestCase):
         runs = [{"verdict": v, "seconds": 30} for v in ("ok", "tests_fail", "setup_error", "ok")]
         s = env.summarize(runs, 38)
         self.assertEqual((s["env_success"], s["env_success_rate"], s["collected_rate"]), (2, 0.5, 0.75))
+        # a registry cache hit is a pull: it has no cold_seconds and stays out of the cold medians
+        runs = [{"verdict": "ok", "seconds": 9, "cache": "registry", "pull_seconds": 8.0, "warm_seconds": 4.0},
+                {"verdict": "ok", "seconds": 60, "cold_seconds": 60.0, "warm_seconds": 5.0, "pushed": True}]
+        s = env.summarize(runs, None)
+        self.assertEqual((s["cold_median_seconds_ok"], s["pull_median_seconds"], s["cache_hits"], s["pushed"]),
+                         (60.0, 8.0, 1, 1))
 
 
 if __name__ == "__main__":

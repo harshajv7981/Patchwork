@@ -155,7 +155,7 @@ def summarize(results: list[dict], pool_size: int | None) -> dict:
             "env_success": counts.get("ok", 0), "env_success_rate": round(counts.get("ok", 0) / n, 3),
             "collected_rate": round(collected / n, 3), "minutes": round(sum(r["seconds"] for r in results) / 60, 1),
             **({"cold_median_seconds": median([r["cold_seconds"] for r in results if "cold_seconds" in r]),
-                "cold_median_seconds_ok": median([r["cold_seconds"] for r in results if r.get("verdict") == "ok"]),
+                "cold_median_seconds_ok": median([r["cold_seconds"] for r in results if r.get("verdict") == "ok" and "cold_seconds" in r]),
                 "warm_median_seconds": median([r["warm_seconds"] for r in results if r.get("warm_seconds")]),
                 "pull_median_seconds": median([r["pull_seconds"] for r in results if "pull_seconds" in r]),
                 "cache_hits": sum(r.get("cache") == "registry" for r in results),
