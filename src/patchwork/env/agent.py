@@ -39,7 +39,7 @@ Install packages with `uv pip install ...` (pip is not in the venv).
 
 Rules: install and configure only. Never edit, create or delete tracked repo files (such a
 command is rolled back), never skip or deselect tests, never set environment variables that only
-exist in your command (they are not kept). Reply with exactly one shell command in a ```bash
+exist in your command (they are not kept). You have no tools: reply in plain text with exactly one shell command in a ```bash
 block, or with the single word GIVEUP if the environment cannot be made to work (for example the
 tests need a GPU, a running service or network access).
 
@@ -131,6 +131,9 @@ def run(repo: str, checkout: Path, rec, image: str, v: dict, *, propose: Callabl
             reply = propose(prompt)
         except UsageLimit as e:
             history.append({"command": None, "ok": False, "tail": "", "stopped": "usage_limit", "detail": str(e)[-200:]})
+            break
+        except (RuntimeError, subprocess.TimeoutExpired) as e:  # a slow or failed model call ends the agent, not the build
+            history.append({"command": None, "ok": False, "tail": "", "stopped": "error", "detail": str(e)[-200:]})
             break
         cmd = command(reply)
         if cmd is None:

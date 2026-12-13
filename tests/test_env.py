@@ -1,6 +1,7 @@
 """Env layer logic that needs no Docker: recipe resolution, output parsing, fixups, the agent's
 reply parsing and the EnvFailed TTL. The sandbox itself is checked by `bench/env.py --v2`."""
 import tempfile
+import subprocess
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -111,6 +112,17 @@ class Agent(unittest.TestCase):
         self.assertEqual(image, "img+good")
         self.assertTrue(v["ok"])
         self.assertEqual([h["ok"] for h in history], [False, True])
+
+    def test_model_timeout_keeps_the_build(self):
+        """A model call that times out ends the agent with the recipe image, not a crashed build."""
+        def slow(prompt):
+            raise subprocess.TimeoutExpired("claude", 300)
+        image, history, v = agent.run("o/r", checkout({"x.py": ""}), recipe.Recipe(python="3.12"), "img",
+                                      {"ok": False, "out": "fail", "test_file": "t.py"}, propose=slow,
+                                      step=lambda *a: (True, "", "x"), verify=lambda img: {"ok": True})
+        self.assertEqual(image, "img")
+        self.assertFalse(v["ok"])
+        self.assertEqual(history[-1]["stopped"], "error")
 
 
 class FailTTL(unittest.TestCase):
