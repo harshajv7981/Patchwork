@@ -195,15 +195,19 @@ def main() -> int:
     results = []
     out = BENCH / "results" / f"env-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}{'' if n == 1 else f'-{i}of{n}'}.json"
     out.parent.mkdir(exist_ok=True)
+
+    def write():
+        out.write_text(json.dumps({"summary": summarize(results, pool_size), "seed": args.seed,
+                                   "cases": results}, indent=2) + "\n")
+
+    write()  # a shard with no repos (a short --only list) still leaves a results file
     for name, sha, test in plan:
         start = time.monotonic()
         r = env_case_v2(name, sha, test, rng, propose) if args.v2 else env_case(name, sha, test, rng, args.dep_timeout)
         r["seconds"] = round(time.monotonic() - start)
         print(f"{r['verdict']:<20} {r['seconds']:>4}s  {name}  {r.get('reason', '')[:80]}", flush=True)
         results.append(r)
-        # rewritten after every repo, so a run cut off by a job timeout still leaves its results
-        out.write_text(json.dumps({"summary": summarize(results, pool_size), "seed": args.seed,
-                                   "cases": results}, indent=2) + "\n")
+        write()  # after every repo, so a run cut off by a job timeout still leaves its results
 
     print(json.dumps(summarize(results, pool_size)))
     print(f"wrote {out.relative_to(BENCH.parent)}")
