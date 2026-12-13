@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -33,7 +34,7 @@ from env import pick_test
 
 from patchwork import env
 from patchwork.env import sandbox
-from patchwork.prove import impact, oracle
+from patchwork.prove import impact, minimize, oracle
 
 SETS = ("history", "negative", "oracle")
 
@@ -51,6 +52,19 @@ def checkout_for(case: dict, root: Path) -> Path | None:
             or git(repo, "checkout", "-q", "FETCH_HEAD").returncode:
         return None
     return repo
+
+
+def test_side(case: dict) -> tuple[str, str]:
+    """(test patch, fix patch) with the fix's test-code files moved to the test side: build_history
+    splits PRs by test file name, so test data a new test reads (radicale/tests/static/*.ics)
+    lands in the fix, and the oracle rejects any fix that edits test code."""
+    test, fix = case["test_patch"], []
+    for part in re.split(r"(?m)^(?=diff --git )", case["fix_patch"]):
+        if part.strip() and oracle.is_test_code(minimize.files(part)[0]):
+            test += part if test.endswith("\n") or not test else "\n" + part
+        elif part.strip():
+            fix.append(part)
+    return test, "".join(fix)
 
 
 def passed(case: dict, verdicts: list[str]) -> bool:
@@ -94,8 +108,7 @@ def run_group(cases: list[dict], propose, trials: int | None) -> list[dict]:
             t = time.monotonic()
             for _ in range(n):
                 try:
-                    reports.append(oracle.prove(image, repo, case["test_patch"], case["fix_patch"],
-                                                variant=variant, tools_image=tools))
+                    reports.append(oracle.prove(image, repo, *test_side(case), variant=variant, tools_image=tools))
                 except Exception as e:
                     reports.append({"verdict": "crashed", "detail": f"{type(e).__name__}: {e}"[:300]})
             verdicts = [r["verdict"] for r in reports]
