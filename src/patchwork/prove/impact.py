@@ -73,7 +73,7 @@ def impacted(image: str, checkout: Path, test_patch: str, fix: str, variant: dic
                                  [variant["cwd"], str(SUITE_TIMEOUT), *variant["args"]], timeout=SUITE_TIMEOUT + 300)
     m = re.search(r"^PW_IMPACT (.*)$", out, re.M)
     rc_m = re.search(r"PW_RC=(\d+)", out)
-    if not m or (rc_m and rc_m.group(1) == "124"):
+    if not m or not rc_m or rc_m.group(1) not in ("0", "1"):  # timeout, interrupted collection, no tests
         return None
     prefix = variant["cwd"].rstrip("/") + "/" if variant["cwd"] else ""
     return [n[len(prefix):] if prefix and n.startswith(prefix) else n for n in json.loads(m.group(1))]

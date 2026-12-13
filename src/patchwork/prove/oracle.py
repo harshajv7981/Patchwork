@@ -122,14 +122,34 @@ def exec_script(image: str, script: str, files: dict[str, bytes], ids: list[str]
     return sandbox.run_test(image, cmd, timeout=timeout, input=_tar(files, list(ids)))
 
 
+def batches(targets: list[str]) -> list[list[str]]:
+    """Split targets so no batch holds two test files with the same name: without __init__.py
+    files pytest imports both as one module and stops at "import file mismatch" (a repo that
+    vendors the same scripts and tests in three places)."""
+    out: list[tuple[set, list]] = []
+    for t in targets:
+        name = Path(t.split("::", 1)[0]).name
+        slot = next((b for b in out if name not in b[0]), None)
+        if slot is None:
+            out.append(slot := (set(), []))
+        slot[0].add(name)
+        slot[1].append(t)
+    return [b for _, b in out]
+
+
 def pytest_runs(image: str, files: dict[str, bytes], targets: list[str], n: int, variant: dict | None = None,
                 timeout: float = RUN_TIMEOUT) -> list[dict[str, dict]]:
     """Run pytest `n` times on `targets` (paths or node ids relative to the variant's cwd).
-    Returns one {node id: result} per run; a run that wrote no JUnit is an empty dict."""
+    Returns one {node id: result} per run that wrote a JUnit report, so fewer than `n` means a
+    run timed out or crashed."""
     v = variant or {"cwd": "", "args": []}
-    _, out = exec_script(image, PYTEST, files, targets, [v["cwd"], str(n), str(int(timeout)), *v["args"]],
-                         timeout=n * (timeout + 30) + 120)
-    return [parse_junit(x, v["cwd"]) for x in re.findall(r"PW_JUNIT\n(.*?)\nPW_END", out, re.S)]
+    runs: list[dict[str, dict]] | None = None
+    for batch in batches(targets):
+        _, out = exec_script(image, PYTEST, files, batch, [v["cwd"], str(n), str(int(timeout)), *v["args"]],
+                             timeout=n * (timeout + 30) + 120)
+        got = [parse_junit(x, v["cwd"]) for x in re.findall(r"PW_JUNIT\n(.*?)\nPW_END", out, re.S) if x.strip()]
+        runs = got if runs is None else [a | b for a, b in zip(runs, got)]
+    return runs or []
 
 
 def parse_junit(text: str, cwd: str = "") -> dict[str, dict]:

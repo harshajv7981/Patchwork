@@ -130,6 +130,12 @@ class WrongReason(unittest.TestCase):
         self.assertFalse(oracle.is_test_code("src/pkg/testutils.py"))
 
 
+class Batches(unittest.TestCase):
+    def test_same_file_name_in_separate_runs(self):
+        self.assertEqual(oracle.batches(["a/tests/test_x.py", "b/tests/test_x.py::T::t", "a/test_y.py"]),
+                         [["a/tests/test_x.py", "a/test_y.py"], ["b/tests/test_x.py::T::t"]])
+
+
 class Overlay(unittest.TestCase):
     def test_applies_in_order_and_refuses_bad_patches(self):
         repo = checkout(REAL["files"])
