@@ -12,3 +12,5 @@ dist/
 bench/results/bot-*
 # env results list the bot's discovered repos: they stay in the private runner too
 bench/results/env-*
+# proof oracle results name the same repos and cases
+bench/results/prove-*

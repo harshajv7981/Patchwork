@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""The Phase 3 gate: run the proof oracle (src/patchwork/prove) on bench cases.
+
+  prove.py [--set history negative oracle] [--only CASE_ID ...] [--trials N] [--agent] [--shard i/n]
+  prove.py --merge FILE ...   # one summary for the shards' results
+
+history: the 14 merged bugs; every one must be proven.
+negative: the same bugs already fixed (-prefixed) or without their fix (-nofix); none may be.
+oracle: synthetic repos (bench/cases/oracle): a real bug that must be proven, a 1-in-3 flake that
+must be rejected, and import-error and fixture tests that must be classified `error`, in every
+one of the case's `trials`.
+
+Cases that share a repo and base commit share one env build (env.build with need_pass=False:
+the sampled file must collect and run, prior failures are allowed). No Claude is used unless
+--agent lets the env agent fix a build. Writes bench/results/prove-<UTC>.json, which
+.gitignore keeps out of this public repo. Exit 1 when the gate fails. Needs git, docker, pw-base.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from check import BENCH, git
+from env import pick_test
+
+from patchwork import env
+from patchwork.env import sandbox
+from patchwork.prove import impact, oracle
+
+SETS = ("history", "negative", "oracle")
+
+
+def checkout_for(case: dict, root: Path) -> Path | None:
+    repo = root / "repo"
+    if "files" in case:  # synthetic
+        for name, text in case["files"].items():
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text(text)
+        return repo
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    git(repo, "remote", "add", "origin", f"https://github.com/{case['repo']}.git")
+    if git(repo, "fetch", "-q", "--depth", "1", "origin", case["base_sha"]).returncode \
+            or git(repo, "checkout", "-q", "FETCH_HEAD").returncode:
+        return None
+    return repo
+
+
+def passed(case: dict, verdicts: list[str]) -> bool:
+    if case["set"] == "history":
+        return verdicts == ["proven"]
+    if case["set"] == "negative":
+        return "proven" not in verdicts
+    expect = case["expect"]
+    return all(v == expect for v in verdicts) if expect in ("proven", "error") else "proven" not in verdicts
+
+
+def run_group(cases: list[dict], propose, trials: int | None) -> list[dict]:
+    first = cases[0]
+    work = Path(tempfile.mkdtemp(prefix="pw-prove-"))
+    results = []
+    images: list[str] = []
+    try:
+        start = time.monotonic()
+        repo = checkout_for(first, work)
+        if repo is None:
+            return [{"id": c["id"], "set": c["set"], "verdicts": ["clone_failed"], "ok": False} for c in cases]
+        sample = next((f for f in first.get("test_files", []) if (repo / f).is_file()), None) \
+            or pick_test(repo, random.Random(0))
+        try:
+            build = env.build(first["repo"], repo, sample, propose=propose, step_timeout=600, need_pass=False)
+        except Exception as e:  # one repo's docker failure must not end the whole bench
+            build = {"ok": False, "reason": f"{type(e).__name__}: {e}"[:300]}
+        env_seconds = round(time.monotonic() - start)
+        if not build.get("ok"):
+            return [{"id": c["id"], "set": c["set"], "verdicts": ["env_failed"], "ok": False, "env_seconds": env_seconds,
+                     "detail": build.get("reason", "")} for c in cases]
+        image = sandbox.checkout_image(build["image"], repo)  # a warm cache hit holds another commit's source
+        images.append(image)
+        variant = build["verify"]["variant"]
+        tools = impact.tools(image, repo)
+        if tools != image:
+            images.append(tools)
+        for case in cases:
+            n = (trials or case.get("trials", 1)) if case["set"] == "oracle" else 1
+            reports = []
+            t = time.monotonic()
+            for _ in range(n):
+                try:
+                    reports.append(oracle.prove(image, repo, case["test_patch"], case["fix_patch"],
+                                                variant=variant, tools_image=tools))
+                except Exception as e:
+                    reports.append({"verdict": "crashed", "detail": f"{type(e).__name__}: {e}"[:300]})
+            verdicts = [r["verdict"] for r in reports]
+            last = reports[-1]
+            results.append({"id": case["id"], "set": case["set"], "ok": passed(case, verdicts),
+                            "verdicts": verdicts if n > 1 else verdicts[:1],
+                            "counts": {v: verdicts.count(v) for v in sorted(set(verdicts))},
+                            "expect": case.get("expect"), "env_seconds": env_seconds, "warm": build.get("warm"),
+                            "seconds": round(time.monotonic() - t),
+                            **{k: last[k] for k in ("candidates", "failures", "hunks", "impact", "lint", "detail", "node")
+                               if k in last}})
+            r = results[-1]
+            print(f"{'PASS' if r['ok'] else 'FAIL'} {r['verdicts'][-1]:<16} {r['seconds']:>4}s  {case['id']}"
+                  f"  {' '.join(str(r.get('detail', '')).split())[:100]}", flush=True)
+        return results
+    finally:
+        if images:
+            sandbox.docker("rmi", *reversed(images))
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def summarize(results: list[dict]) -> dict:
+    out: dict = {"total": len(results), "minutes": round(sum(r.get("seconds", 0) + r.get("env_seconds", 0)
+                                                               for r in results) / 60, 1)}
+    for s in SETS:
+        rs = [r for r in results if r["set"] == s]
+        if not rs:
+            continue
+        counts: dict[str, int] = {}
+        for r in rs:
+            for v in r["verdicts"]:
+                counts[v] = counts.get(v, 0) + 1
+        out[s] = {"cases": len(rs), "passed": sum(r["ok"] for r in rs), "verdicts": counts,
+                  "failed": [r["id"] for r in rs if not r["ok"]]}
+    out["gate"] = all(r["ok"] for r in results)
+    return out
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--set", nargs="+", default=list(SETS), choices=SETS)
+    p.add_argument("--only", nargs="*", default=[])
+    p.add_argument("--trials", type=int, help="oracle set: trials per case (default: each case's own)")
+    p.add_argument("--agent", action="store_true", help="env agent fallback via the Claude CLI")
+    p.add_argument("--shard", default="0/1", help="i/n: every n-th repo from the i-th")
+    p.add_argument("--merge", nargs="+", type=Path)
+    args = p.parse_args()
+    if args.merge:
+        print(json.dumps(summarize([c for f in args.merge for c in json.loads(f.read_text())["cases"]]), indent=2))
+        return 0
+    propose = None
+    if args.agent:
+        from patchwork.env.agent import propose_claude as propose
+
+    cases = []
+    for s in args.set:
+        for f in sorted((BENCH / "cases" / s).glob("*.json")):
+            c = json.loads(f.read_text()) | {"set": s}
+            if not args.only or c["id"] in args.only:
+                cases.append(c)
+    groups: dict[tuple, list[dict]] = {}
+    for c in cases:
+        groups.setdefault((c["repo"], c.get("base_sha", c["id"])), []).append(c)
+    i, n = map(int, args.shard.split("/"))
+    repos = sorted({c["repo"] for c in cases})
+    mine = set(repos[i::n])  # by repo, so a repo's later commits reuse its cached env on the same runner
+    plan = [g for g in groups.values() if g[0]["repo"] in mine]
+
+    results: list[dict] = []
+    out = BENCH / "results" / f"prove-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}{'' if n == 1 else f'-{i}of{n}'}.json"
+    out.parent.mkdir(exist_ok=True)
+    for group in plan:
+        results += run_group(group, propose, args.trials)
+        out.write_text(json.dumps({"summary": summarize(results), "cases": results}, indent=2) + "\n")
+    summary = summarize(results)
+    out.write_text(json.dumps({"summary": summary, "cases": results}, indent=2) + "\n")
+    print(json.dumps(summary, indent=2))
+    print(f"wrote {out.relative_to(BENCH.parent)}")
+    return 0 if summary["gate"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -136,10 +136,16 @@ def fixup(out: str, checkout: Path, done: set[str]) -> str | None:
 
 def build(repo: str, checkout: Path, test_file: str, *, propose: Callable[[str], str] | None = None,
           max_agent_steps: int = 12, base: str = BASE_IMAGE, step_timeout: float = 900,
-          budget: float = 1800) -> dict:
+          budget: float = 1800, need_pass: bool = True) -> dict:
     """`budget` caps the recipe steps' total time: past it, the remaining install steps are skipped
-    (a Rust or C++ project compiled from source can take an hour per attempt)."""
+    (a Rust or C++ project compiled from source can take an hour per attempt).
+    need_pass=False accepts an env whose sampled file collects and runs with some tests failing
+    (pytest exit 1): the proof oracle only needs tests to run, and subtracts prior failures."""
     t0 = time.monotonic()
+
+    def good(v: dict) -> bool:
+        return bool(v["ok"] or (not need_pass and v["collected"] and v.get("run_rc") == 1))
+
     checkout = Path(checkout)
     rec = recipe.resolve(checkout, test_file)
     tag = cache.tag(repo, rec.hash)
@@ -154,7 +160,7 @@ def build(repo: str, checkout: Path, test_file: str, *, propose: Callable[[str],
             image = sandbox.checkout_image(tag, checkout)  # same deps, fresh source
             wip.append(image)
             v = verify(image, test_file, cache.variant(tag) or None, rec.subdir)
-            result.update(warm=True, warm_seconds=round(time.monotonic() - t0, 1), verify=v, ok=v["ok"],
+            result.update(warm=True, warm_seconds=round(time.monotonic() - t0, 1), verify=v, ok=good(v),
                           build_seconds=0)
             return result
         result["warm"] = False
@@ -186,7 +192,7 @@ def build(repo: str, checkout: Path, test_file: str, *, propose: Callable[[str],
                     break
         v = verify(image, test_file, subdir=rec.subdir)
         done: set[str] = set()
-        while not v["ok"] and len(done) < FIXUPS:
+        while not good(v) and len(done) < FIXUPS:
             dist = fixup(v["out"], checkout, done)
             if not dist:
                 break
@@ -196,15 +202,15 @@ def build(repo: str, checkout: Path, test_file: str, *, propose: Callable[[str],
             if ok:
                 v = verify(image, test_file, subdir=rec.subdir)
         result["build_seconds"] = round(time.monotonic() - t0, 1)
-        if not v["ok"] and propose:
+        if not good(v) and propose:
             from patchwork.env import agent
             image, result["agent"], v = agent.run(
                 repo, checkout, rec, image, v | {"test_file": test_file}, propose=propose, max_steps=max_agent_steps,
                 step=lambda img, cmd, root: step(img, cmd, volume, wip, root=root, timeout=step_timeout),
                 verify=lambda img: verify(img, test_file, subdir=rec.subdir))
-        result.update(verify=v, ok=v["ok"], seconds=round(time.monotonic() - t0, 1),
+        result.update(verify=v, ok=good(v), seconds=round(time.monotonic() - t0, 1),
                       failed_step=failed_required)
-        if v["ok"]:
+        if result["ok"]:
             cache.store(image, tag, v["variant"])
         else:
             result["reason"] = reason(result)

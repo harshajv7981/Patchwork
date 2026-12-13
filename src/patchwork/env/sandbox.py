@@ -117,16 +117,16 @@ def build_step(image: str, command: str, cache_volume: str, root: bool = False,
         docker("rm", "-f", name)
 
 
-def run_test(image: str, script: str, timeout: float = 600) -> tuple[int, str]:
-    """Run `script` with no network as the sandbox user. Returns (exit code, output)."""
+def run_test(image: str, script: str, timeout: float = 600, input: bytes | None = None) -> tuple[int, str]:
+    """Run `script` with no network as the sandbox user, `input` on its stdin. Returns (exit code, output)."""
     name = f"pw-t-{uuid.uuid4().hex[:12]}"
-    cmd = ["run", "--rm", "--name", name, f"--runtime={runtime_name()}", *LIMITS, "--user", USER,
+    cmd = ["run", "--rm", *(["-i"] if input is not None else []), "--name", name, f"--runtime={runtime_name()}", *LIMITS, "--user", USER,
            "--cap-drop", "ALL", "--network", "none", "--tmpfs", "/tmp:exec,size=2g", "-w", "/work",
            "-e", "PYTHONHASHSEED=0", "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "HOME=/tmp",
            "-e", "VIRTUAL_ENV=/venv", "-e", "PATH=/venv/bin:/usr/local/bin:/usr/bin:/bin",
            image, "bash", "-c", script]
     try:
-        r = docker(*cmd, timeout=timeout)
+        r = docker(*cmd, timeout=timeout, input=input)
         return r.returncode, (r.stdout + r.stderr).decode(errors="replace")
     except subprocess.TimeoutExpired:
         docker("kill", name)
