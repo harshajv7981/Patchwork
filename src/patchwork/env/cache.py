@@ -10,6 +10,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
+import sys
 from datetime import datetime, timedelta
 
 from patchwork.env import sandbox
@@ -27,14 +29,29 @@ def _remote(local: str) -> str | None:
     return f"{reg}:{local.split(':', 1)[1]}" if reg else None
 
 
-def lookup(local: str) -> bool:
+def lookup(local: str) -> str | None:
+    """Where the cached image came from: "local", "registry", or None for a miss."""
     if sandbox.docker("image", "inspect", local).returncode == 0:
-        return True
+        return "local"
     remote = _remote(local)
-    if remote and sandbox.docker("pull", "-q", remote, timeout=900).returncode == 0:
+    if remote and _ok("pull", "-q", remote, timeout=900):
         sandbox.docker("tag", remote, local)
-        return True
-    return False
+        sandbox.docker("rmi", remote)  # untag only, so removing `local` later frees the disk
+        return "registry"
+    return None
+
+
+def _ok(*args: str, timeout: float) -> bool:
+    """A registry call that fails or times out is a cache miss, never a failed build."""
+    try:
+        r = sandbox.docker(*args, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        print(f"env cache: docker {args[0]} {args[-1]} timed out", file=sys.stderr)
+        return False
+    if r.returncode:
+        print(f"env cache: docker {args[0]} {args[-1]} failed: {r.stderr.decode(errors='replace')[-300:]}",
+              file=sys.stderr)
+    return r.returncode == 0
 
 
 def variant(local: str) -> dict:
@@ -45,8 +62,10 @@ def variant(local: str) -> dict:
         return {}
 
 
-def store(image: str, local: str, variant: dict) -> None:
-    """Squash nothing, just relabel: the final layer stack becomes the cached image."""
+def store(image: str, local: str, variant: dict) -> bool | None:
+    """Squash nothing, just relabel: the final layer stack becomes the cached image.
+    Returns whether the registry push worked (None with no registry). A failed push only costs
+    the next run a cold build, so it is reported, not raised."""
     name = f"pw-s-{local.split(':', 1)[1]}"
     sandbox.docker("rm", "-f", name)
     sandbox.docker("create", "--name", name, image)
@@ -55,7 +74,10 @@ def store(image: str, local: str, variant: dict) -> None:
     remote = _remote(local)
     if remote:
         sandbox.docker("tag", local, remote)
-        sandbox.docker("push", "-q", remote, timeout=1800)
+        pushed = _ok("push", "-q", remote, timeout=1800)
+        sandbox.docker("rmi", remote)  # untag only, as in lookup
+        return pushed
+    return None
 
 
 def drop(images: list[str]) -> None:

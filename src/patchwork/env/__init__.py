@@ -154,7 +154,7 @@ def build(repo: str, checkout: Path, test_file: str, *, propose: Callable[[str],
             image = sandbox.checkout_image(tag, checkout)  # same deps, fresh source
             wip.append(image)
             v = verify(image, test_file, cache.variant(tag) or None, rec.subdir)
-            result.update(warm=True, warm_seconds=round(time.monotonic() - t0, 1), verify=v, ok=v["ok"],
+            result.update(warm=True, cache=cached, warm_seconds=round(time.monotonic() - t0, 1), verify=v, ok=v["ok"],
                           build_seconds=0)
             return result
         result["warm"] = False
@@ -205,7 +205,7 @@ def build(repo: str, checkout: Path, test_file: str, *, propose: Callable[[str],
         result.update(verify=v, ok=v["ok"], seconds=round(time.monotonic() - t0, 1),
                       failed_step=failed_required)
         if v["ok"]:
-            cache.store(image, tag, v["variant"])
+            result["pushed"] = cache.store(image, tag, v["variant"])
         else:
             result["reason"] = reason(result)
         return result
