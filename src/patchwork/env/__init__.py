@@ -24,7 +24,7 @@ from typing import Callable
 from patchwork.env import cache, recipe, sandbox
 
 BASE_IMAGE = "pw-base"
-FIXUPS = 6
+FIXUPS = 10
 FIXTURES = {"mocker": "pytest-mock", "benchmark": "pytest-benchmark", "httpx_mock": "pytest-httpx",
             "snapshot": "syrupy", "freezer": "pytest-freezer", "requests_mock": "requests-mock",
             "respx_mock": "respx", "datadir": "pytest-datadir", "subtests": "pytest-subtests",

@@ -34,7 +34,7 @@ TEST_KEYS = re.compile(r"^(tests?|testing|dev|develop|devel|ci)$", re.I)
 FILES = ("pyproject.toml", "uv.lock", "setup.py", "setup.cfg", "tox.ini", ".python-version",
          "pytest.ini", "noxfile.py", "poetry.lock")
 # import name -> PyPI name, for the plugins/modules whose names differ
-DIST = {"yaml": "pyyaml", "PIL": "pillow", "sklearn": "scikit-learn", "cv2": "opencv-python-headless",
+DIST = {"yaml": "pyyaml", "ruamel": "ruamel.yaml", "PIL": "pillow", "sklearn": "scikit-learn", "cv2": "opencv-python-headless",
         "bs4": "beautifulsoup4", "dateutil": "python-dateutil", "dotenv": "python-dotenv",
         "jwt": "pyjwt", "magic": "python-magic", "docx": "python-docx", "pptx": "python-pptx",
         "attr": "attrs", "google.protobuf": "protobuf", "serial": "pyserial", "Crypto": "pycryptodome",
@@ -233,7 +233,10 @@ def project_steps(root: Path, prefix: str = "") -> list[Step]:
     installable = bool(project) or "build-system" in pyproject or any(
         (root / f).is_file() for f in ("setup.py", "setup.cfg"))
     editable = ([f"uv pip install -e '.[{','.join(extras)}]'"] if extras else []) \
-        + (["uv pip install -e .", "uv pip install ."] if installable else [])
+        + (["uv pip install -e .", "uv pip install .",
+            # last resort (an unresolvable or platform-only dependency): the project alone, so its
+            # own modules import; fixups then add what the sampled test actually needs
+            "uv pip install --no-deps -e ."] if installable else [])
     steps = []
     if (root / "uv.lock").is_file() and (project or workspace):
         every = " --all-packages" if workspace else ""
