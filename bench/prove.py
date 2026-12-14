@@ -45,6 +45,9 @@ def checkout_for(case: dict, root: Path) -> Path | None:
         for name, text in case["files"].items():
             (repo / name).parent.mkdir(parents=True, exist_ok=True)
             (repo / name).write_text(text)
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)  # pick_test lists tracked files
+        git(repo, "add", "-A")
+        git(repo, "-c", "user.name=bench", "-c", "user.email=bench@localhost", "commit", "-qm", "base")
         return repo
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     git(repo, "remote", "add", "origin", f"https://github.com/{case['repo']}.git")
