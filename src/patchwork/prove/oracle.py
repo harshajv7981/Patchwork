@@ -1,0 +1,318 @@
+"""The mechanical proof: a candidate becomes `Proven` only when every check below passes.
+
+  prove(image, checkout, test_patch, fix_patch, variant=..., exc_types=()) -> report
+
+`image` is an EnvBuilt image of the base commit (env.build); `checkout` is that commit on the
+host. Patches are applied on the host to copies of the files they touch, and those files are
+laid over /work inside each test container, so one image serves every run.
+
+1. Candidates: the tests in the patched test files that don't pass with the test patch and
+   did pass (or didn't exist) without it. Pre-existing failures are not candidates.
+2. Base runs, 3 of 3, then 7 more: every run must give each candidate the same outcome,
+   exception and failing frame. Any difference is `flaky`.
+3. JUnit (xunit1) outcome must be `failure`. `error` (collection, import, fixture setup or
+   teardown) is rejected on first sight.
+4. Reason: the innermost traceback frame inside the repo must be package code raising any
+   exception but an import or name error, or test code raising AssertionError (or pytest's
+   Failed, as in `pytest.raises` DID NOT RAISE). A declared exception type narrows that.
+5. Fix: may not touch test files; minimize.ddmin drops hunks the candidates don't need; then
+   the candidates pass 3 of 3 with the minimal fix.
+6. impact.check: tests covering the changed lines fail no more after the fix than before.
+7. minimize.lint: the repo's linter flags no line the fix adds.
+
+The report's `verdict` is `proven` or the first check that failed.
+"""
+from __future__ import annotations
+
+import io
+import os
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from patchwork.env import sandbox
+
+RUNS, CONFIRM = 3, 7  # 3/3 per the plan, plus 7: a 1-in-3 flake then gets through ~1 in 200,000
+TEST_RAISES = {"AssertionError", "Failed"}  # what a test's own frame may raise
+NEVER = {"ImportError", "ModuleNotFoundError", "NameError", "SyntaxError", "IndentationError"}
+RUN_TIMEOUT = 300
+
+
+def quote(s: str) -> str:
+    return "'" + s.replace("'", "'\"'\"'") + "'"
+
+
+def relpath(path: str, cwd: str) -> str:
+    """A repo path as the variant's cwd sees it."""
+    return os.path.relpath(path, cwd) if cwd else path
+
+
+def is_test_code(path: str) -> bool:
+    p = Path(path)
+    return p.name == "conftest.py" or p.name.startswith("test_") or p.name.endswith("_test.py") \
+        or any(d in ("tests", "test", "testing") for d in p.parts[:-1])
+
+
+def overlay(checkout: Path, patches: list[str]) -> dict[str, bytes]:
+    """The files `patches` touch, with the patches applied in order: {repo path: content}.
+    `git apply` refuses paths outside the directory, so a patch can't write elsewhere.
+    ponytail: a file a patch deletes is left in place in the container."""
+    patches = [p for p in patches if p and p.strip()]
+    if not patches:
+        return {}
+    from patchwork.prove.minimize import files
+    tmp = Path(tempfile.mkdtemp(prefix="pw-ov-"))
+    try:
+        touched = sorted({f for p in patches for f in files(p)})
+        for f in touched:
+            src = checkout / f
+            if src.is_file() and not src.is_symlink():
+                (tmp / f).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, tmp / f)
+        for p in patches:
+            r = subprocess.run(["git", "apply", "--whitespace=nowarn", "-"], cwd=tmp, input=p,
+                               capture_output=True, text=True)
+            if r.returncode:
+                raise PatchError(r.stderr.strip()[-500:])
+        return {f: (tmp / f).read_bytes() for f in touched if (tmp / f).is_file()}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+class PatchError(Exception):
+    pass
+
+
+def _tar(files: dict[str, bytes], ids: list[str]) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as t:
+        for name, data in [*((f"overlay/{k}", v) for k, v in files.items()), ("ids", "\n".join(ids).encode())]:
+            info = tarfile.TarInfo(name)
+            info.size, info.mode = len(data), 0o644
+            t.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+PRELUDE = r"""
+set -u
+mkdir -p /tmp/pw/overlay && tar -C /tmp/pw -xf - && cp -r /tmp/pw/overlay/. /work/
+mapfile -t IDS < /tmp/pw/ids
+"""
+
+PYTEST = PRELUDE + r"""
+cd "/work/$1"; n=$2; t=$3; shift 3
+for i in $(seq 1 "$n"); do
+  timeout "$t" python -m pytest -q -p no:cacheprovider -p no:randomly --tb=native -o junit_family=xunit1 \
+    --junitxml=/tmp/pw/j.xml "$@" "${IDS[@]}" > /tmp/pw/o.txt 2>&1
+  echo "PW_RC=$?"; tail -c 1500 /tmp/pw/o.txt; echo; echo PW_JUNIT; cat /tmp/pw/j.xml 2>/dev/null; echo; echo PW_END
+  rm -f /tmp/pw/j.xml
+done
+"""
+
+
+def exec_script(image: str, script: str, files: dict[str, bytes], ids: list[str] = (),
+                args: list[str] = (), timeout: float = 900) -> tuple[int, str]:
+    """Run `script` (after PRELUDE lays `files` over /work) in the no-network test sandbox."""
+    body = script if script.startswith(PRELUDE) else PRELUDE + script
+    cmd = f"bash -c {quote(body)} _ " + " ".join(quote(a) for a in args)
+    return sandbox.run_test(image, cmd, timeout=timeout, input=_tar(files, list(ids)))
+
+
+def batches(targets: list[str]) -> list[list[str]]:
+    """Split targets so no batch holds two test files with the same name: without __init__.py
+    files pytest imports both as one module and stops at "import file mismatch" (a repo that
+    vendors the same scripts and tests in three places)."""
+    out: list[tuple[set, list]] = []
+    for t in targets:
+        name = Path(t.split("::", 1)[0]).name
+        slot = next((b for b in out if name not in b[0]), None)
+        if slot is None:
+            out.append(slot := (set(), []))
+        slot[0].add(name)
+        slot[1].append(t)
+    return [b for _, b in out]
+
+
+def pytest_runs(image: str, files: dict[str, bytes], targets: list[str], n: int, variant: dict | None = None,
+                timeout: float = RUN_TIMEOUT) -> list[dict[str, dict]]:
+    """Run pytest `n` times on `targets` (paths or node ids relative to the variant's cwd).
+    Returns one {node id: result} per run that wrote a JUnit report, so fewer than `n` means a
+    run timed out or crashed."""
+    v = variant or {"cwd": "", "args": []}
+    runs: list[dict[str, dict]] | None = None
+    for batch in batches(targets):
+        _, out = exec_script(image, PYTEST, files, batch, [v["cwd"], str(n), str(int(timeout)), *v["args"]],
+                             timeout=n * (timeout + 30) + 120)
+        got = [parse_junit(x, v["cwd"]) for x in re.findall(r"PW_JUNIT\n(.*?)\nPW_END", out, re.S) if x.strip()]
+        runs = got if runs is None else [a | b for a, b in zip(runs, got)]
+    return runs or []
+
+
+def parse_junit(text: str, cwd: str = "") -> dict[str, dict]:
+    """{node id: {outcome, exc, frame, text}} from a pytest xunit1 report run with --tb=native."""
+    try:
+        root = ET.fromstring(text.strip())
+    except ET.ParseError:
+        return {}
+    out = {}
+    for tc in root.iter("testcase"):
+        out[node_id(tc.attrib, cwd)] = outcome(tc)
+    return out
+
+
+def node_id(a: dict, cwd: str = "") -> str:
+    path, cls, name = a.get("file", ""), a.get("classname", ""), a.get("name", "")
+    if not path:  # pytest always writes file= in xunit1; be safe without it
+        return f"{cls}::{name}"
+    if not cls:  # a collection error: the file itself
+        nid = path
+    else:
+        mod = re.sub(r"\.py$", "", path).replace("/", ".")
+        inner = cls[len(mod):].lstrip(".") if cls.startswith(mod) else ""
+        nid = "::".join([path, *([*inner.split(".")] if inner else []), name])
+    prefix = cwd.rstrip("/") + "/" if cwd else ""
+    return nid[len(prefix):] if prefix and nid.startswith(prefix) else nid
+
+
+def outcome(tc: ET.Element) -> dict:
+    err, fail, skip = tc.find("error"), tc.find("failure"), tc.find("skipped")
+    el = err if err is not None else fail
+    kind = "error" if err is not None else "failure" if fail is not None else "skipped" if skip is not None else "passed"
+    if el is None:
+        return {"outcome": kind}
+    text = (el.text or "") or el.get("message", "")
+    exc, frame = parse_traceback(text)
+    return {"outcome": kind, "exc": exc, "frame": frame, "text": text[-1500:]}
+
+
+FRAME = re.compile(r'^  File "(.+?)", line (\d+), in (.+)$', re.M)
+
+
+def parse_traceback(text: str) -> tuple[str | None, str | None]:
+    """(exception type, innermost frame inside /work as "path:line") from a native traceback.
+    Only the last traceback block counts: the exception actually raised."""
+    block = text.rsplit("Traceback (most recent call last):", 1)[-1]
+    frames = list(FRAME.finditer(block))
+    work = [f"{m.group(1)[len('/work/'):]}:{m.group(2)}" for m in frames if m.group(1).startswith("/work/")]
+    exc = None
+    for line in block[frames[-1].end() if frames else 0:].splitlines():
+        if line and not line[0].isspace():
+            exc = re.split(r"[:\s]", line, maxsplit=1)[0].rsplit(".", 1)[-1] or None
+            break
+    return exc, (work[-1] if work else None)
+
+
+def signature(r: dict) -> tuple:
+    return r.get("outcome"), r.get("exc"), r.get("frame")
+
+
+def wrong_reason(r: dict, exc_types: tuple[str, ...]) -> str | None:
+    """None when the failure is the kind a proof needs, else why not."""
+    exc, frame = r.get("exc"), r.get("frame")
+    if not frame:
+        return "no traceback frame inside the repo"
+    path = frame.rsplit(":", 1)[0]
+    in_test = is_test_code(path)
+    if exc_types:
+        ok = exc in exc_types and (not in_test or exc in TEST_RAISES)
+        return None if ok else f"{exc} at {frame}, expected {'/'.join(exc_types)}"
+    if in_test:
+        return None if exc in TEST_RAISES else f"{exc} raised by the test itself at {frame}"
+    return f"{exc} at {frame} (an import or name problem, not a bug)" if exc in NEVER else None
+
+
+def prove(image: str, checkout: Path, test_patch: str, fix_patch: str, *, variant: dict | None = None,
+          exc_types: tuple[str, ...] = (), tools_image: str | None = None, runs: int = RUNS,
+          confirm: int = CONFIRM) -> dict:
+    from patchwork.prove import impact, minimize
+
+    checkout = Path(checkout)
+    v = variant or {"cwd": "", "args": []}
+    rel = (lambda f: relpath(f, v["cwd"]))
+    report: dict = {"runs": runs + confirm}
+
+    def done(verdict: str, **kw) -> dict:
+        return {**report, "verdict": verdict, **kw}
+
+    test_files = [f for f in minimize.files(test_patch) if f.endswith(".py") and is_test_code(f)]
+    if not test_files:
+        return done("no_test", detail="the test patch changes no test file")
+    try:
+        with_test = overlay(checkout, [test_patch])
+    except PatchError as e:
+        return done("apply_failed", detail=f"test patch: {e}")
+
+    # 1. candidates: not passing with the test patch, and not already failing without it
+    existing = [f for f in test_files if (checkout / f).is_file()]
+    before = pytest_runs(image, {}, [rel(f) for f in existing], 1, v)[0:1] if existing else []
+    prior = {k for r in before for k, x in r.items() if x["outcome"] in ("failure", "error")}
+    base = pytest_runs(image, with_test, [rel(f) for f in test_files], runs, v)
+    if len(base) < runs:
+        return done("no_report", detail="pytest wrote no JUnit report (timeout or crash)")
+    cands = sorted({k for r in base for k, x in r.items() if x["outcome"] in ("failure", "error")} - prior)
+    report["candidates"] = cands
+    if not cands:
+        return done("test_passes", detail="no new test fails on the base commit")
+
+    # 3. errors first, then 2. identical outcomes, then 4. the reason
+    for k in cands:
+        for r in base:
+            if r.get(k, {}).get("outcome") == "error":
+                return done("error", node=k, detail=r[k].get("text", "")[-600:])
+    if any(signature(r.get(k, {})) != signature(base[0].get(k, {})) for k in cands for r in base):
+        return done("flaky", detail=f"outcomes differ across {runs} runs")
+    for k in cands:
+        why = wrong_reason(base[0][k], exc_types)
+        if why:
+            return done("wrong_reason", node=k, detail=why)
+    more = pytest_runs(image, with_test, cands, confirm, v) if confirm else []
+    if len(more) < confirm or any(signature(r.get(k, {})) != signature(base[0][k]) for k in cands for r in more):
+        return done("flaky", detail=f"outcomes differ in {confirm} confirmation runs")
+    report["failures"] = {k: {"exc": base[0][k]["exc"], "frame": base[0][k]["frame"]} for k in cands}
+
+    # 5. the fix: no test edits, minimal, green 3 of 3
+    if not fix_patch.strip():
+        return done("no_fix")
+    edits_tests = [f for f in minimize.files(fix_patch) if is_test_code(f)]
+    if edits_tests:
+        return done("fix_edits_tests", detail=", ".join(edits_tests))
+
+    def green(pairs: list, n: int = 1) -> bool:
+        try:
+            files = overlay(checkout, [test_patch, minimize.join(pairs)])
+        except PatchError:
+            return False
+        rs = pytest_runs(image, files, cands, n, v)
+        return len(rs) == n and all(r.get(k, {}).get("outcome") == "passed" for r in rs for k in cands)
+
+    pairs = minimize.hunks(fix_patch)
+    if not green(pairs):
+        return done("fails_after_fix")
+    small = minimize.ddmin(pairs, green) if len(pairs) > 1 else pairs
+    report["hunks"] = {"total": len(pairs), "kept": len(small)}
+    if not green(small, runs):
+        return done("flaky_after_fix", detail=f"the fix doesn't pass {runs} of {runs}")
+    fix = minimize.join(small)
+
+    # 6. test impact, 7. lint (both need coverage / the linter: a tools image)
+    tools = tools_image or impact.tools(image, checkout)
+    try:
+        imp = impact.check(tools, checkout, test_patch, fix, variant=v)
+        if not imp["ok"] and len(small) < len(pairs):  # a dropped hunk may be what keeps other tests green
+            imp = impact.check(tools, checkout, test_patch, fix_patch, variant=v)
+            if imp["ok"]:
+                fix, report["hunks"]["kept"] = fix_patch, len(pairs)
+        report["impact"] = imp
+        if not imp["ok"]:
+            return done("breaks_tests", detail=", ".join(imp["broken"][:10]))
+        report["lint"] = minimize.lint(tools, checkout, fix, test_patch)
+        if report["lint"]["new"]:
+            return done("lint", detail="; ".join(report["lint"]["new"][:10]))
+    finally:
+        if tools != image and not tools_image:
+            sandbox.docker("rmi", tools)
+    return done("proven", fix=fix)

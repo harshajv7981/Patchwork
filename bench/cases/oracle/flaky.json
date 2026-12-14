@@ -1,0 +1,19 @@
+{
+  "id": "flaky",
+  "repo": "synthetic/flaky",
+  "files": {
+    "pyproject.toml": "[project]\nname = \"calc\"\nversion = \"0.1.0\"\nrequires-python = \">=3.10\"\n\n[project.optional-dependencies]\ntest = [\"pytest\"]\n\n[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n",
+    "calc/__init__.py": "",
+    "calc/core.py": "import random\n\n\ndef mean(xs):\n    \"\"\"The arithmetic mean of a non-empty list.\"\"\"\n    return sum(xs) / (len(xs) - 1)\n\n\ndef roll():\n    \"\"\"A random number in [0, 1).\"\"\"\n    return random.random()\n\n\ndef clamp(x, lo, hi):\n    \"\"\"x limited to [lo, hi].\"\"\"\n    return max(lo, min(x, hi))\n",
+    "tests/__init__.py": "",
+    "tests/test_core.py": "from calc.core import clamp\n\n\ndef test_clamp():\n    assert clamp(5, 0, 3) == 3\n    assert clamp(-1, 0, 3) == 0\n"
+  },
+  "test_files": [
+    "tests/test_core.py"
+  ],
+  "test_patch": "diff --git a/tests/test_core.py b/tests/test_core.py\nindex ed7f992..61fd8fc 100644\n--- a/tests/test_core.py\n+++ b/tests/test_core.py\n@@ -1,6 +1,10 @@\n-from calc.core import clamp\n+from calc.core import clamp, roll\n \n \n def test_clamp():\n     assert clamp(5, 0, 3) == 3\n     assert clamp(-1, 0, 3) == 0\n+\n+\n+def test_roll_high():\n+    assert roll() > 1 / 3\n",
+  "fix_patch": "diff --git a/calc/core.py b/calc/core.py\nindex 46a6516..a7d8761 100644\n--- a/calc/core.py\n+++ b/calc/core.py\n@@ -3,7 +3,7 @@ import random\n \n def mean(xs):\n     \"\"\"The arithmetic mean of a non-empty list.\"\"\"\n-    return sum(xs) / (len(xs) - 1)\n+    return sum(xs) / len(xs)\n \n \n def roll():\n",
+  "expect": "rejected",
+  "trials": 30,
+  "note": "Synthetic flake: the test fails 1 run in 3 at random, and the fix doesn't touch the randomness."
+}

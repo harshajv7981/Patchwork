@@ -10,6 +10,7 @@ from build_external import _info, files_in  # noqa: E402
 from check import regressions, summarize, verdict  # noqa: E402
 import bot  # noqa: E402
 import env  # noqa: E402
+import prove  # noqa: E402
 
 DIFF = """diff --git a/docs/changelog.md b/docs/changelog.md
 --- a/docs/changelog.md
@@ -91,6 +92,17 @@ class BenchTests(unittest.TestCase):
         runs = [{"verdict": v, "seconds": 30} for v in ("ok", "tests_fail", "setup_error", "ok")]
         s = env.summarize(runs, 38)
         self.assertEqual((s["env_success"], s["env_success_rate"], s["collected_rate"]), (2, 0.5, 0.75))
+
+
+class ProveTestSide(unittest.TestCase):
+    def test_test_data_in_the_fix_moves_to_the_test_patch(self):
+        fix = ("diff --git a/pkg/mod.py b/pkg/mod.py\n--- a/pkg/mod.py\n+++ b/pkg/mod.py\n@@ -1 +1 @@\n-a\n+b\n"
+               "diff --git a/pkg/tests/static/x.ics b/pkg/tests/static/x.ics\nnew file mode 100644\n")
+        test, rest = prove.test_side({"test_patch": "diff --git a/pkg/tests/test_m.py b/pkg/tests/test_m.py\n",
+                                      "fix_patch": fix})
+        self.assertEqual(rest.count("diff --git"), 1)
+        self.assertIn("pkg/tests/static/x.ics", test)
+        self.assertNotIn("pkg/tests", rest)
 
 
 if __name__ == "__main__":
