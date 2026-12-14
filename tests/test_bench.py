@@ -10,6 +10,7 @@ from build_external import _info, files_in  # noqa: E402
 from check import regressions, summarize, verdict  # noqa: E402
 import bot  # noqa: E402
 import env  # noqa: E402
+import prove  # noqa: E402
 
 DIFF = """diff --git a/docs/changelog.md b/docs/changelog.md
 --- a/docs/changelog.md
@@ -97,6 +98,17 @@ class BenchTests(unittest.TestCase):
         s = env.summarize(runs, None)
         self.assertEqual((s["cold_median_seconds_ok"], s["pull_median_seconds"], s["cache_hits"], s["pushed"]),
                          (60.0, 8.0, 1, 1))
+
+
+class ProveTestSide(unittest.TestCase):
+    def test_test_data_in_the_fix_moves_to_the_test_patch(self):
+        fix = ("diff --git a/pkg/mod.py b/pkg/mod.py\n--- a/pkg/mod.py\n+++ b/pkg/mod.py\n@@ -1 +1 @@\n-a\n+b\n"
+               "diff --git a/pkg/tests/static/x.ics b/pkg/tests/static/x.ics\nnew file mode 100644\n")
+        test, rest = prove.test_side({"test_patch": "diff --git a/pkg/tests/test_m.py b/pkg/tests/test_m.py\n",
+                                      "fix_patch": fix})
+        self.assertEqual(rest.count("diff --git"), 1)
+        self.assertIn("pkg/tests/static/x.ics", test)
+        self.assertNotIn("pkg/tests", rest)
 
 
 if __name__ == "__main__":
