@@ -137,6 +137,44 @@ class FailTTL(unittest.TestCase):
         self.assertFalse(cache.failed_recently([e, built], "o/r", "h", now))
 
 
+class RegistryCache(unittest.TestCase):
+    """lookup/store against a fake `docker`: a failed or timed-out registry call is a miss, and
+    the registry name is untagged again so removing the local tag frees the disk."""
+    def fake(self, fail=(), timeout=()):
+        calls = []
+
+        def docker(*args, timeout=None, input=None):
+            calls.append(args)
+            if args[0] in timeouts:
+                raise subprocess.TimeoutExpired(args, 1)
+            code = 1 if args[0] in fail else 0
+            return subprocess.CompletedProcess(args, code, b"", b"denied" if code else b"")
+        timeouts = timeout
+        return calls, docker
+
+    def test_registry(self):
+        import os
+        from unittest import mock
+        tag, remote = "pw-env:abc", "ghcr.io/o/pw-env:abc"
+        with mock.patch.dict(os.environ, {"PW_ENV_REGISTRY": "ghcr.io/o/pw-env"}):
+            calls, fake = self.fake(fail={"image"})  # not in the local store
+            with mock.patch.object(cache.sandbox, "docker", fake):
+                self.assertEqual(cache.lookup(tag), "registry")
+                self.assertIn(("rmi", remote), calls)
+            for kind in ({"fail": {"push"}}, {"timeout": {"push"}}):
+                calls, fake = self.fake(**kind)
+                with mock.patch.object(cache.sandbox, "docker", fake):
+                    self.assertFalse(cache.store("img", tag, {}))
+                    self.assertEqual(calls[-1], ("rmi", remote))
+            calls, fake = self.fake(fail={"image"}, timeout={"pull"})
+            with mock.patch.object(cache.sandbox, "docker", fake):
+                self.assertIsNone(cache.lookup(tag))
+        calls, fake = self.fake()
+        with mock.patch.dict(os.environ, {"PW_ENV_REGISTRY": ""}), mock.patch.object(cache.sandbox, "docker", fake):
+            self.assertIsNone(cache.store("img", tag, {}))
+            self.assertFalse(any(c[0] == "push" for c in calls))
+
+
 class Variants(unittest.TestCase):
     def test_cwds(self):
         cwds = lambda sub, f: list(dict.fromkeys(v["cwd"] for v in env.variants(sub, f)))

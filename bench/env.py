@@ -17,6 +17,8 @@ no_tests_collected, setup_error, no_test_files, clone_failed.
 --v2 builds each repo with src/patchwork/env (recipe, fixups, and with --agent the env agent),
 then starts it again from the cache (warm start) and runs the egress canary in the test sandbox.
 It adds cold/warm medians and canary hits to the summary; the verdicts mean the same.
+With PW_ENV_REGISTRY set, a repo whose image is already in the registry is pulled, not built:
+it counts as a cache hit with pull_seconds, outside the cold medians. Unset it to measure cold builds.
 --agent stops calling the model once the Claude usage window is spent: those repos get the
 verdict agent_limited, and `--only` re-runs just them after the reset.
 Writes bench/results/env-<UTC time>.json with every repo's commit and test file, so a later
@@ -116,7 +118,10 @@ def env_case_v2(name: str, sha: str | None, test: str | None, rng: random.Random
         verdict = ("ok" if v.get("ok") else "agent_limited" if limited
                    else "setup_error" if cold.get("failed_step") and not v.get("collected")
                    else "no_tests_collected" if not v.get("collected") else "tests_fail")
-        result.update(verdict=verdict, python=cold["python"], runtime=cold["runtime"], cold_seconds=cold["seconds"],
+        # a registry hit is a pull, not a cold build: it stays out of the cold medians
+        result.update(cache=cold.get("cache"), pushed=cold.get("pushed"),
+                      **({"pull_seconds": cold["warm_seconds"]} if cold.get("warm") else {"cold_seconds": cold["seconds"]}))
+        result.update(verdict=verdict, python=cold["python"], runtime=cold["runtime"],
                       tests_run=v.get("tests"), passed=v.get("passed"), failed_count=v.get("failed"),
                       errors=v.get("errors"), skipped=v.get("skipped"), all_skipped=v.get("all_skipped"),
                       variant=v.get("variant"), reason=cold.get("reason", ""),
@@ -126,7 +131,9 @@ def env_case_v2(name: str, sha: str | None, test: str | None, rng: random.Random
         if v.get("ok"):
             warm = env.build(name, repo, test)
             result.update(warm_seconds=warm.get("warm_seconds"), warm_ok=warm.get("ok"),
-                          canary=env.sandbox.canary(cold["image"]))
+                          canary=env.sandbox.canary(cold["image"]),
+                          image_mb=round(int(env.sandbox.docker("image", "inspect", "--format", "{{.Size}}", cold["image"])
+                                             .stdout or 0) / 1e6))
             env.sandbox.docker("rmi", cold["image"])
         return result
     finally:
@@ -148,11 +155,16 @@ def summarize(results: list[dict], pool_size: int | None) -> dict:
             "env_success": counts.get("ok", 0), "env_success_rate": round(counts.get("ok", 0) / n, 3),
             "collected_rate": round(collected / n, 3), "minutes": round(sum(r["seconds"] for r in results) / 60, 1),
             **({"cold_median_seconds": median([r["cold_seconds"] for r in results if "cold_seconds" in r]),
-                "cold_median_seconds_ok": median([r["cold_seconds"] for r in results if r.get("verdict") == "ok"]),
+                "cold_median_seconds_ok": median([r["cold_seconds"] for r in results if r.get("verdict") == "ok" and "cold_seconds" in r]),
                 "warm_median_seconds": median([r["warm_seconds"] for r in results if r.get("warm_seconds")]),
+                "pull_median_seconds": median([r["pull_seconds"] for r in results if "pull_seconds" in r]),
+                "cache_hits": sum(r.get("cache") == "registry" for r in results),
+                "pushed": sum(r.get("pushed") is True for r in results),
+                "push_failed": sum(r.get("pushed") is False for r in results),
+                "image_mb_median": median([r["image_mb"] for r in results if r.get("image_mb")]),
                 "canary_checked": sum("canary" in r for r in results),
                 "canary_hits": sorted({h for r in results for h in r.get("canary", [])})}
-               if any("cold_seconds" in r for r in results) else {})}
+               if any("cold_seconds" in r or "pull_seconds" in r for r in results) else {})}
 
 
 def main() -> int:
