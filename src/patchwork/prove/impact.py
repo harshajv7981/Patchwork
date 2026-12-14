@@ -22,15 +22,17 @@ from patchwork.prove import minimize, oracle
 
 SUITE_TIMEOUT = 1800
 
-HAVE = "python -c 'import coverage, pytest_cov' && python -m {lint} --version >/dev/null && echo PW_HAVE"
-INSTALL = ('uv pip install -q coverage pytest-cov {lint} '
+HAVE = "python -c 'import coverage, pytest_cov, pytest_timeout' && python -m {lint} --version >/dev/null && echo PW_HAVE"
+INSTALL = ('uv pip install -q coverage pytest-cov pytest-timeout {lint} '
            '"pytest==$(python -c "import pytest; print(pytest.__version__)")"')
 
 COVER = r"""
 cd "/work/$1"; t=$2; shift 2
 export COVERAGE_FILE=/tmp/pw/.coverage
+# a test that waits on the network it doesn't have would hold the whole suite to its time limit
+per_test=(); python -c "import pytest_timeout" 2>/dev/null && per_test=(--timeout=60)
 timeout "$t" python -m pytest -q -p no:cacheprovider -p no:randomly --cov=/work --cov-context=test \
-  --cov-report= "$@" > /tmp/pw/o.txt 2>&1
+  --cov-report= "${per_test[@]}" "$@" > /tmp/pw/o.txt 2>&1
 echo "PW_RC=$?"; tail -c 1500 /tmp/pw/o.txt; echo
 python - <<'EOF'
 import json, coverage
