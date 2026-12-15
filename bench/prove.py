@@ -92,8 +92,9 @@ def environment(first: dict, work: Path, propose) -> dict:
     if repo is None:
         return {"verdict": "clone_failed", "env_seconds": 0}
     sample = next((f for f in first.get("test_files", []) if (repo / f).is_file()), None) \
-        or next((f for f in minimize.files(first.get("test_patch", "")) if f.endswith(".py")
-                 and oracle.is_test_code(f) and (repo / f).is_file()), None) \
+        or next((f for f in sorted(minimize.files(first.get("test_patch", "")),  # tests.py before models.py
+                                   key=lambda f: not Path(f).name.startswith("test"))
+                 if oracle.is_test_module(f) and (repo / f).is_file()), None) \
         or pick_test(repo, random.Random(0))  # Django's tests.py files aren't pytest-named test_files
     try:
         build = pins.build(first, repo, sample) if pins.applies(first) else \

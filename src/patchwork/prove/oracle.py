@@ -42,7 +42,7 @@ from pathlib import Path
 from patchwork.env import sandbox
 
 RUNS, CONFIRM = 3, 7  # 3/3 per the plan, plus 7: a 1-in-3 flake then gets through ~1 in 200,000
-TEST_RAISES = {"AssertionError", "Failed"}  # what a test's own frame may raise
+TEST_RAISES = {"AssertionError", "Failed", "ImageComparisonFailure"}  # what a test's own frame may raise (matplotlib's is an AssertionError)
 NEVER = {"ImportError", "ModuleNotFoundError", "NameError", "SyntaxError", "IndentationError"}
 RUN_TIMEOUT = 300
 

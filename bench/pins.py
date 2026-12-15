@@ -138,6 +138,14 @@ def bugsinpy_steps(case: dict, checkout: Path) -> tuple[str, list[dict], str]:
     return pins["python"], steps, "pytest"
 
 
+# SWE-bench built its envs before Cython 3, which old scikit-learn's .pyx files don't compile under
+OLD_CYTHON = {"3.6", "3.7"}
+
+
+def old_cython(pkg: str) -> str:
+    return "cython<3" if pkg.lower() == "cython" else pkg
+
+
 def swt_steps(case: dict, checkout: Path) -> tuple[str, list[dict], str]:
     version = swe_version(case["id"])
     spec = SPECS["specs"][case["repo"]].get(version or "")
@@ -158,9 +166,12 @@ def swt_steps(case: dict, checkout: Path) -> tuple[str, list[dict], str]:
             if (checkout / req).is_file():
                 steps.append({"name": f"requirements {req}", "cmd": requirements(shlex.quote(req))})
     elif packages and packages != "environment.yml":  # conda envs are out of reach; pip_packages carry the pins
+        if spec["python"] in OLD_CYTHON:
+            packages = " ".join(shlex.quote(old_cython(p)) for p in packages.split())
         steps.append({"name": "packages", "cmd": "python -m pip install -q " + packages})
     if spec.get("pip_packages"):
-        steps.append({"name": "pip_packages", "cmd": pip(["-q", *spec["pip_packages"]])})
+        steps.append({"name": "pip_packages", "cmd": pip(["-q", *map(old_cython, spec["pip_packages"])]
+                                                         if spec["python"] in OLD_CYTHON else ["-q", *spec["pip_packages"]])})
     # the checkout is a shallow fetch with no tags, so setuptools_scm would call the project
     # 0.1.dev1 and its own minversion checks (pytest's tox.ini) refuse to run; SWE-bench clones
     # whole histories, so give scm the release the spec is for
