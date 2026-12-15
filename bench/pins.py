@@ -50,6 +50,22 @@ VENV = "python -m venv /venv && python -m pip install -q -U 'pip<24.1' 'setuptoo
 HEAVY_APT = re.compile(r"\b(texlive\S*|cm-super|dvipng|ffmpeg|imagemagick)\b")
 
 
+# Matplotlib builds against freetype and qhull. Its build downloads both, from hosts outside the
+# egress allowlist (SWE-bench's pre_install fetches qhull from qhull.org into /testbed), so build
+# against Debian's packages instead, as mplsetup.cfg allows.
+MPL_LIBS = ("apt-get -y update; DEBIAN_FRONTEND=noninteractive apt-get install -y pkg-config libpng-dev libqhull-dev"
+            " && { apt-get install -y libfreetype-dev || apt-get install -y libfreetype6-dev; }")
+MPL_CFG = ("if [ -f mplsetup.cfg.template ]; then printf '[libs]\\nsystem_freetype = True\\nsystem_qhull = True\\n'"
+           " > mplsetup.cfg; fi")
+# BugsInPy lists no requirements for matplotlib; these are the 2020 releases its Python 3.8 bugs ran on
+MPL_DEPS = "'numpy<1.20' 'cycler<0.11' 'kiwisolver<1.3' 'pyparsing<3' 'python-dateutil<2.9' 'pillow<9' certifi"
+
+
+def matplotlib_steps() -> list[dict]:
+    return [{"name": "system libs", "root": True, "cmd": MPL_LIBS},
+            {"name": "mplsetup.cfg", "cmd": MPL_CFG}]
+
+
 def applies(case: dict) -> bool:
     return case.get("set") in SETS
 
@@ -95,6 +111,10 @@ def requirements(path: str, flags: str = "") -> str:
 def bugsinpy_steps(case: dict, checkout: Path) -> tuple[str, list[dict], str]:
     pins = case["pins"]
     steps = []
+    if case["repo"] == "matplotlib/matplotlib":
+        steps += matplotlib_steps()
+        if not pins["requirements"]:
+            steps.append({"name": "build deps", "cmd": "python -m pip install -q " + MPL_DEPS})
     if pins["requirements"]:
         reqs = "\n".join(pins["requirements"])
         steps.append({"name": "pinned requirements", "cmd": f"cat > /tmp/req.txt <<'PW_EOF'\n{reqs}\nPW_EOF\n"
@@ -116,6 +136,9 @@ def swt_steps(case: dict, checkout: Path) -> tuple[str, list[dict], str]:
         raise LookupError(f"no SWE-bench spec for {case['repo']} {version}")
     steps = []
     pre = [l for l in spec.get("pre_install", []) if "apt-get -y upgrade" not in l]
+    if case["repo"] == "matplotlib/matplotlib":
+        steps += matplotlib_steps()
+        pre = []  # only the qhull download, which matplotlib_steps replaces
     if pre:
         steps.append({"name": "pre_install", "root": True,
                       "cmd": "\n".join(HEAVY_APT.sub("", l).replace("apt-get -y update && ", "apt-get -y update; ")

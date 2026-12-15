@@ -151,6 +151,15 @@ class Pins(unittest.TestCase):
         self.assertEqual([s["name"] for s in steps], ["requirements tests/requirements/py3.txt", "install"])
         self.assertIn("SETUPTOOLS_SCM_PRETEND_VERSION=3.0.0", steps[-1]["cmd"])
 
+    def test_matplotlib_builds_on_system_libs(self):
+        import pins
+        case = json.loads((Path(prove.BENCH) / "cases" / "bugsinpy" / "matplotlib-12.json").read_text())
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "setup.py").write_text("")
+            _, steps, _ = pins.bugsinpy_steps(case, Path(d))
+        self.assertEqual([s["name"] for s in steps], ["system libs", "mplsetup.cfg", "build deps", "project"])
+        self.assertTrue(steps[0]["root"])
+
     def test_every_bugsinpy_case_has_pins(self):
         for path in (Path(prove.BENCH) / "cases" / "bugsinpy").glob("*.json"):
             pins = json.loads(path.read_text())["pins"]
