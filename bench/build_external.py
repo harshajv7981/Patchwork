@@ -4,6 +4,7 @@
   build_external.py swt_lite    # 50 of SWT-bench Lite's 276 instances (HuggingFace)
   build_external.py bugsinpy    # 30 of BugsInPy's bugs (GitHub)
   build_external.py pins        # add each BugsInPy case's pinned Python, packages and setup
+  build_external.py repatch     # re-split each BugsInPy case's buggy..fixed diff with git
 
 Both samples use a fixed seed, so a rebuild picks the same cases. SWT-bench Lite cases store no
 pins: bench/pins.py looks their SWE-bench version up at run time.
@@ -15,11 +16,15 @@ import random
 import subprocess
 import sys
 import re
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 from build_history import gh, is_test_file, split_diff
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+from patchwork.prove.oracle import is_test_code  # noqa: E402
 
 BENCH = Path(__file__).resolve().parent
 SWT = "https://datasets-server.huggingface.co/rows?dataset=eth-sri/SWT-bench_Lite_bm25_27k_zsb&config=default&split=test"
@@ -129,9 +134,43 @@ def add_pins() -> None:
         print(f"{case['id']}: python {case['pins']['python']}, {len(case['pins']['requirements'])} packages")
 
 
+def side_split(diff: str) -> tuple[str, str]:
+    """(test_patch, fix_patch) by the oracle's own rule: everything under a tests directory
+    (test data included) or pytest-named goes with the test. BugsInPy's bug_patch.txt leaves
+    out test data the new tests read (black-12) and its test split overlaps the fix (scrapy-23)."""
+    test, fix = [], []
+    for section in ("\n" + diff).split("\ndiff --git ")[1:]:
+        path = section.split("\n", 1)[0].split(" b/", 1)[-1]
+        (test if is_test_code(path) else fix).append("diff --git " + section.rstrip("\n") + "\n")
+    return "".join(test), "".join(fix)
+
+
+def git_diff(repo: str, base: str, fixed: str) -> str:
+    """The buggy..fixed diff, fetched with git: the GitHub API only reaches attached repos."""
+    with tempfile.TemporaryDirectory() as d:
+        run = lambda *a: subprocess.run(["git", "-C", d, *a], capture_output=True, check=True).stdout
+        run("init", "-q")
+        run("remote", "add", "origin", f"https://github.com/{repo}.git")
+        run("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", base, fixed)
+        return run("diff", "--binary", base, fixed).decode()
+
+
+def repatch() -> None:
+    for path in sorted((BENCH / "cases" / "bugsinpy").glob("*.json")):
+        case = json.loads(path.read_text())
+        fixed = case["url"].rsplit("/", 1)[1]
+        test_patch, fix_patch = side_split(git_diff(case["repo"], case["base_sha"], fixed))
+        case.update(test_patch=test_patch, fix_patch=fix_patch,
+                    test_files=[f for f in case["test_files"] if f in files_in(test_patch)])
+        path.write_text(json.dumps(case, indent=2) + "\n")
+        print(f"{case['id']}: test {files_in(test_patch)}, fix {files_in(fix_patch)}")
+
+
 def main(name: str) -> None:
     if name == "pins":
         return add_pins()
+    if name == "repatch":
+        return repatch()
     out = BENCH / "cases" / name
     out.mkdir(parents=True, exist_ok=True)
     for case in {"swt_lite": swt_lite, "bugsinpy": bugsinpy}[name]():
