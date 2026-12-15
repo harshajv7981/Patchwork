@@ -102,8 +102,10 @@ def environment(first: dict, work: Path, propose) -> dict:
         build = {"ok": False, "reason": f"{type(e).__name__}: {e}"[:300]}
     env_seconds = round(time.monotonic() - start)
     if not build.get("ok"):
+        out = (build.get("verify") or {}).get("out", "")
+        errors = "\n".join(l for l in out.splitlines() if l.startswith(("E   ", "ImportError", "ModuleNotFoundError")))
         tail = next((st.get("tail", "") for st in build.get("steps", []) if not st.get("ok")), "") \
-            or (build.get("verify") or {}).get("out", "")
+            or errors or out
         return {"verdict": "env_failed", "env_seconds": env_seconds,
                 "detail": (build.get("reason", "") + ("\n" + tail[-600:] if tail else ""))}
     image = build["image"] if build.get("pinned") else \

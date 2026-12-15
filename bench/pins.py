@@ -61,9 +61,15 @@ MPL_CFG = ("for f in mplsetup.cfg setup.cfg; do if [ -f $f.template ] && [ ! -f 
 MPL_DEPS = "'numpy<1.20' 'cycler<0.11' 'kiwisolver<1.3' 'pyparsing<3' 'python-dateutil<2.9' 'pillow<9' certifi"
 
 
+# 3.2 and 3.3 also download jquery-ui for the WebAgg backend unless its folder exists; the tests
+# don't load it, so an empty folder stands in
+MPL_JQUERY = ("if grep -q jquery-ui-1.12.1 setup.py; then"
+              " mkdir -p lib/matplotlib/backends/web_backend/jquery-ui-1.12.1; fi")
+
+
 def matplotlib_steps() -> list[dict]:
     return [{"name": "system libs", "root": True, "cmd": MPL_LIBS},
-            {"name": "mplsetup.cfg", "cmd": MPL_CFG}]
+            {"name": "mplsetup.cfg", "cmd": MPL_CFG + "\n" + MPL_JQUERY}]
 
 
 def applies(case: dict) -> bool:
