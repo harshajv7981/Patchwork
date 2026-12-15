@@ -1,0 +1,202 @@
+"""The Phase 4a bench: the hunters on BugsInPy and SWT-bench Lite.
+
+  hunt.py [--set bugsinpy swt_lite] [--only CASE_ID ...] [--shard i/n] [--budget targets=2 ...]
+  hunt.py --merge bench/results/hunt-*.json
+
+bugsinpy  doctest, pbt, static and lens hunt in the non-test files the gold fix touches: the
+          localization is given at file level, and the summary says so. A candidate the oracle
+          reproduces is *found* when the gold fix proves it (it fails on the buggy commit, the gold
+          fix makes it pass, and every other oracle check holds): the hunt found that bug.
+swt_lite  the issue generator writes a test from the issue text. f2p: it failed before and passes
+          with the gold fix (SWT-bench's metric); strict: the oracle proves it with the gold fix.
+
+Every model call is in the cost ledger (src/patchwork/llm.py). Dedupe is local only: these bugs are
+historic, so every one already has an issue. Reproduced candidates go to the results file's
+`samples`, which the 4b review stage and the labelling sheet start from. Results stay in
+bench/results/, which .gitignore keeps out of this public repo. Exit 3 when the Claude usage
+window ran out: the summary lists the cases left, to rerun with --only. Needs git, docker,
+pw-base, the claude CLI and semgrep (CodeQL is used when it is on PATH).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+import tempfile
+import time
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+from check import BENCH
+from prove import environment, test_side
+
+from patchwork import hunt, llm
+from patchwork.env import sandbox
+from patchwork.env.agent import UsageLimit
+from patchwork.hunt import doctest, llm_lens, pbt, static
+from patchwork.prove import minimize, oracle
+
+SETS = ("bugsinpy", "swt_lite")
+GENERATORS = {"bugsinpy": [doctest, pbt, static, llm_lens], "swt_lite": [llm_lens]}
+SWT = "https://datasets-server.huggingface.co/rows?dataset=eth-sri/SWT-bench_Lite_bm25_27k_zsb&config=default&split=test"
+REPRODUCE = 6  # candidates per case that go to the oracle; the rest are counted, not proven
+
+
+def issues() -> dict[str, str]:
+    """SWT-bench Lite problem statements by instance id (cached in bench/results)."""
+    cache = BENCH / "results" / "swt_issues.json"
+    if cache.exists():
+        return json.loads(cache.read_text())
+    rows: list[dict] = []
+    while True:
+        with urllib.request.urlopen(f"{SWT}&offset={len(rows)}&length=100", timeout=60) as r:
+            page = json.load(r)["rows"]
+        if not page:
+            break
+        rows += [p["row"] for p in page]
+    out = {r["instance_id"]: r["problem_statement"] for r in rows}
+    cache.write_text(json.dumps(out))
+    return out
+
+
+def test_dir(case: dict, repo: Path) -> str:
+    for f in case.get("test_files", []):
+        return str(Path(f).parent)
+    return next((d for d in ("tests", "test", "testing") if (repo / d).is_dir()), "")
+
+
+def run_case(case: dict, budget: dict, issue: str) -> dict:
+    work = Path(tempfile.mkdtemp(prefix="pw-hunt-"))
+    images: list[str] = []
+    start, before = time.monotonic(), len(llm.ledger())
+    res: dict = {"id": case["id"], "set": case["set"]}
+    try:
+        e = environment(case, work, None)
+        res["env_seconds"] = e["env_seconds"]
+        if "verdict" in e:
+            res.update(verdict=e["verdict"], detail=e.get("detail", ""))
+            return res
+        images = e["images"]
+        repo, image, variant = e["repo"], e["tools"], e["variant"]
+        gold = test_side(case)[1]
+        scope = [f for f in minimize.files(gold) if not oracle.is_test_code(f)]
+        ctx = hunt.Context(case["repo"], image, repo, variant, scope, test_dir(case, repo), issue=issue,
+                           budget=dict(budget))
+        cands = hunt.run(ctx, GENERATORS[case["set"]])
+        res.update({"verdict": "hunted", "scope": scope, "candidates": len(cands),
+                "by_kind": {k: sum(c.kind == k for c in cands) for k in sorted({c.kind for c in cands})},
+                "errors": ctx.budget.get("errors", []), "static": ctx.budget.get("static", {})})
+        samples = []
+        for c in cands[:REPRODUCE]:
+            rep = hunt.reproduce(ctx, c)
+            s = {"case": case["id"], "kind": c.kind, "fp": c.fp, "target": c.target_qualname,
+                 "verdict": rep["verdict"], "exc": c.evidence.get("exc"), "frame": c.evidence.get("frame"),
+                 "security": bool(c.evidence.get("security")), "test": c.check_source,
+                 "output": c.evidence.get("output", "")}
+            if rep["verdict"] == "reproduced":
+                g = oracle.prove(e["image"], repo, rep["test_patch"], gold, variant=variant, tools_image=image)
+                s["gold"] = g["verdict"]
+                if case["set"] == "swt_lite":
+                    ov = oracle.overlay(repo, [rep["test_patch"], gold])
+                    after = oracle.pytest_runs(image, ov, [oracle.relpath(rep["test_path"], variant["cwd"])], 1, variant)
+                    s["f2p"] = bool(after and after[0]) and all(r["outcome"] == "passed" for r in after[0].values())
+            samples.append(s)
+        res["reproduced"] = sum(s["verdict"] == "reproduced" for s in samples)
+        res["found"] = any(s.get("gold") == "proven" for s in samples)
+        if case["set"] == "swt_lite":
+            res["f2p"] = any(s.get("f2p") for s in samples)
+        res["verdicts"] = {v: sum(s["verdict"] == v for s in samples) for v in sorted({s["verdict"] for s in samples})}
+        res["samples"] = samples
+        return res
+    except UsageLimit:
+        raise
+    except Exception as e:  # one case's crash must not end the bench
+        res.update(verdict="crashed", detail=f"{type(e).__name__}: {e}"[:300])
+        return res
+    finally:
+        res["cost"] = llm.costs(llm.ledger()[before:])
+        res["seconds"] = round(time.monotonic() - start)
+        if images:
+            sandbox.docker("rmi", *reversed(images))
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def median(xs: list[float]) -> float | None:
+    xs = sorted(xs)
+    return None if not xs else (xs[len(xs) // 2] if len(xs) % 2 else (xs[len(xs) // 2 - 1] + xs[len(xs) // 2]) / 2)
+
+
+def summarize(results: list[dict], left: list[str] = ()) -> dict:
+    out: dict = {"cases": len(results), "left": list(left),
+                 "minutes": round(sum(r.get("seconds", 0) for r in results) / 60, 1),
+                 "cost_usd": round(sum(r.get("cost", {}).get("cost_usd", 0) for r in results), 2),
+                 "calls": sum(r.get("cost", {}).get("calls", 0) for r in results)}
+    for s in SETS:
+        rs = [r for r in results if r["set"] == s]
+        if not rs:
+            continue
+        hunted = [r for r in rs if r.get("verdict") == "hunted"]
+        found = [r for r in hunted if r.get("found")]
+        row = {"cases": len(rs), "hunted": len(hunted), "found": len(found),
+               "reproduced": sum(r.get("reproduced", 0) for r in hunted),
+               "candidates": sum(r.get("candidates", 0) for r in hunted),
+               "not_hunted": {v: sum(r.get("verdict") == v for r in rs) for v in
+                              sorted({r.get("verdict") for r in rs} - {"hunted"})},
+               "found_ids": [r["id"] for r in found],
+               # cost per case where the hunt reproduced something, the nearest 4a figure to the
+               # gate's "per proven finding" (which needs 4b's fix and review)
+               "median_cost_per_reproduced": median([r["cost"]["cost_usd"] / r["reproduced"]
+                                                     for r in hunted if r.get("reproduced")]),
+               "cost_per_found": round(sum(r["cost"]["cost_usd"] for r in rs) / len(found), 2) if found else None}
+        if s == "swt_lite":
+            row["f2p"] = sum(bool(r.get("f2p")) for r in hunted)
+        out[s] = row
+    return out
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--set", nargs="+", default=list(SETS), choices=SETS)
+    p.add_argument("--only", nargs="*", default=[])
+    p.add_argument("--shard", default="0/1", help="i/n: every n-th case from the i-th")
+    p.add_argument("--budget", nargs="*", default=[], help="key=n: targets, rounds, alarms")
+    p.add_argument("--merge", nargs="+", type=Path)
+    args = p.parse_args()
+    if args.merge:
+        data = [json.loads(f.read_text()) for f in args.merge]
+        print(json.dumps(summarize([c for d in data for c in d["cases"]],
+                                   [x for d in data for x in d["summary"].get("left", [])]), indent=2))
+        return 0
+    budget = {"targets": 2, "rounds": 2, "alarms": 3} | {k: int(v) for k, v in (b.split("=") for b in args.budget)}
+    cases = [json.loads(f.read_text()) | {"set": s} for s in args.set
+             for f in sorted((BENCH / "cases" / s).glob("*.json"))]
+    cases = [c for c in cases if not args.only or c["id"] in args.only]
+    i, n = map(int, args.shard.split("/"))
+    cases = cases[i::n]
+    (BENCH / "results").mkdir(exist_ok=True)
+    text = issues() if any(c["set"] == "swt_lite" for c in cases) else {}
+    out = BENCH / "results" / f"hunt-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}{'' if n == 1 else f'-{i}of{n}'}.json"
+    results: list[dict] = []
+    left: list[str] = []
+    for k, case in enumerate(cases):
+        try:
+            r = run_case(case, budget, text.get(case["id"], ""))
+        except UsageLimit:
+            left = [c["id"] for c in cases[k:]]
+            print(f"usage window spent; {len(left)} cases left", flush=True)
+            break
+        results.append(r)
+        print(f"{r['verdict']:<12} found={r.get('found', False)!s:<5} cand={r.get('candidates', 0):>2} "
+              f"repro={r.get('reproduced', 0)} ${r['cost']['cost_usd']:.2f} {r['seconds']:>5}s  {case['id']}", flush=True)
+        out.write_text(json.dumps({"summary": summarize(results), "cases": results}, indent=2) + "\n")
+    summary = summarize(results, left)
+    out.write_text(json.dumps({"summary": summary, "cases": results, "budget": budget}, indent=2) + "\n")
+    print(json.dumps(summary, indent=2))
+    print(f"wrote {out.relative_to(BENCH.parent)}")
+    return 3 if left else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

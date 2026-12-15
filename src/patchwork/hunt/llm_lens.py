@@ -1,0 +1,82 @@
+"""The bot's bug-hunter lens, kept as one generator of four. It now has to return a failing test,
+not a narrative: the model reads the scope's source and replies with a pytest file, the sandbox
+runs it once, and only tests that fail become candidates.
+
+With ctx.issue set (a bug report, as in SWT-bench) the same lens writes a reproduction test for
+that report instead, reading the files most similar to the report (BM25 over the repo's .py files,
+up to the 27k-token budget SWT-bench Lite's own retrieval setting uses).
+"""
+from __future__ import annotations
+
+import math
+import re
+from collections import Counter
+from pathlib import Path
+
+from patchwork.hunt import Candidate, Context, converse
+from patchwork.prove import oracle
+
+BATCH = 60_000  # characters of source per model call
+RETRIEVE = 100_000  # ~27k tokens
+WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
+
+
+def batches(checkout: Path, files: list[str], limit: int = BATCH, most: int = 2) -> list[str]:
+    out, cur = [], ""
+    for rel in files:
+        try:
+            text = (checkout / rel).read_text(errors="replace")
+        except OSError:
+            continue
+        piece = f'<file path="{rel}">\n{text[:limit]}\n</file>\n'
+        if cur and len(cur) + len(piece) > limit:
+            out.append(cur)
+            cur = ""
+        cur += piece
+    return (out + [cur] if cur else out)[:most]
+
+
+def bm25(checkout: Path, query: str, k1: float = 1.2, b: float = 0.75) -> list[str]:
+    """Repo .py files (tests excluded) ranked by BM25 against `query`."""
+    root = Path(checkout)
+    docs = {}
+    for p in root.rglob("*.py"):
+        rel = str(p.relative_to(root))
+        if ".git" in p.parts or oracle.is_test_code(rel):
+            continue
+        docs[rel] = Counter(w.lower() for w in WORD.findall(p.read_text(errors="replace") + " " + rel))
+    if not docs:
+        return []
+    avg = sum(sum(c.values()) for c in docs.values()) / len(docs)
+    df = Counter(w for c in docs.values() for w in c)
+    q = set(w.lower() for w in WORD.findall(query))
+
+    def score(c: Counter) -> float:
+        n = sum(c.values())
+        return sum(math.log(1 + (len(docs) - df[w] + 0.5) / (df[w] + 0.5)) * c[w] * (k1 + 1)
+                   / (c[w] + k1 * (1 - b + b * n / avg)) for w in q if c[w])
+    return sorted(docs, key=lambda d: -score(docs[d]))
+
+
+def hunt(ctx: Context) -> list[Candidate]:
+    from patchwork import llm
+    if ctx.issue:
+        files, size = [], 0
+        for rel in bm25(ctx.checkout, ctx.issue):
+            n = (ctx.checkout / rel).stat().st_size
+            if size + n > RETRIEVE:
+                continue
+            files.append(rel)
+            size += n
+            if size > RETRIEVE * 0.9:
+                break
+        sources = batches(ctx.checkout, files, RETRIEVE, 1)
+        prompt, h = llm.render("hunt_issue", repo=ctx.repo, issue=ctx.issue[:20000], sources=sources[0] if sources else "",
+                               test_dir=ctx.test_dir or ".")
+        return converse(ctx, "issue", prompt, h, "", "issue", {"files": files}, )
+    out = []
+    files = [f for f in ctx.scope if f.endswith(".py") and not oracle.is_test_code(f)]
+    for i, src in enumerate(batches(ctx.checkout, files)):
+        prompt, h = llm.render("hunt_lens", repo=ctx.repo, sources=src, test_dir=ctx.test_dir or ".")
+        out += converse(ctx, "lens", prompt, h, "", f"lens{i}", {"files": re.findall(r'<file path="(.*?)">', src)})
+    return out

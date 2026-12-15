@@ -1,0 +1,190 @@
+"""Hunt, dedupe and gateway logic that needs no Docker or model: fake models, a fake sandbox.
+The hunters against a real sandbox and model are checked by `bench/hunt.py`."""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from patchwork import dedupe, hunt, llm
+from patchwork.env.agent import UsageLimit
+from patchwork.hunt import doctest as hdoctest, pbt, static
+
+TWO = "import pkg\n\n\ndef helper():\n    return 1\n\n\ndef test_a():\n    assert pkg.f(1) == 2\n\n\n" \
+      "@mark\ndef test_b():\n    assert pkg.f(2) == 3\n\n\nclass TestC:\n    def test_c(self):\n        assert False\n"
+
+
+def checkout(files: dict[str, str]) -> Path:
+    root = Path(tempfile.mkdtemp())
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    return root
+
+
+def ctx(root: Path, reply=None, **kw) -> hunt.Context:
+    return hunt.Context("o/r", "img", root, {"cwd": "", "args": []}, ["pkg/core.py"], "tests",
+                        llm=reply, **kw)
+
+
+class Gateway(unittest.TestCase):
+    def test_render_fills_once(self):
+        text, h = llm.render("hunt_issue", repo="o/r", issue="see {test_dir}", sources="S", test_dir="tests")
+        self.assertIn("see {test_dir}", text)  # repo text is not re-substituted
+        self.assertIn("saved in\n  `tests`", text)
+        self.assertEqual(len(h), 12)
+
+    def test_block_and_json(self):
+        self.assertEqual(llm.block("x\n```python\nprint(1)\n```\n"), "print(1)\n")
+        self.assertIsNone(llm.block("NO_BUG"))
+        self.assertEqual(llm.json_reply('Sure:\n```json\n{"a": [1]}\n```'), {"a": [1]})
+        self.assertEqual(llm.json_reply('{"duplicate": null} trailing'), {"duplicate": None})
+
+    def test_call_records_cost_and_retries(self):
+        replies = iter([{"is_error": True, "result": "API Error: 529 overloaded"},
+                        {"result": "hi", "total_cost_usd": 0.25,
+                         "usage": {"input_tokens": 10, "cache_read_input_tokens": 5, "output_tokens": 3}}])
+        before = len(llm.ledger())
+        with mock.patch.object(llm.time, "sleep"):
+            out = llm.call("p", stage="hunt.pbt", tier="small", fp="x", cli=lambda p, m: next(replies))
+        self.assertEqual(out, "hi")
+        rec = llm.ledger()[before:]
+        self.assertEqual(len(rec), 1)
+        self.assertEqual((rec[0]["model"], rec[0]["tokens_in"], rec[0]["cost_usd"]), ("claude-haiku-5-5", 15, 0.25))
+        self.assertEqual(llm.costs(rec)["cost_usd"], 0.25)
+
+    def test_call_usage_limit_and_failure(self):
+        with self.assertRaises(UsageLimit):
+            llm.call("p", stage="s", cli=lambda p, m: {"is_error": True, "result": "Claude usage limit reached"})
+        with self.assertRaises(RuntimeError):
+            llm.call("p", stage="s", cli=lambda p, m: {"is_error": True, "result": "bad request"})
+
+
+class Candidates(unittest.TestCase):
+    def test_must_be_a_test_file(self):
+        with self.assertRaises(hunt.NotExecutable):
+            hunt.Candidate("fp", "lens", "", "def f(:\n")
+        with self.assertRaises(hunt.NotExecutable):
+            hunt.Candidate("fp", "lens", "", "x = 1\n")
+        hunt.Candidate("fp", "lens", "", "def test_x():\n    pass\n")
+
+    def test_only_keeps_one_test(self):
+        one = hunt.only(TWO, "test_b")
+        self.assertIn("def test_b", one)
+        self.assertIn("@mark", one)
+        self.assertIn("def helper", one)
+        self.assertNotIn("test_a", one)
+        self.assertNotIn("TestC", one)
+        self.assertEqual(hunt.tests_in(__import__("ast").parse(hunt.only(TWO, "TestC::test_c"))), ["TestC::test_c"])
+
+    def test_new_file_patch(self):
+        p = hunt.new_file_patch("tests/t.py", "a\nb")
+        self.assertIn("+++ b/tests/t.py\n@@ -0,0 +1,2 @@\n+a\n+b\n", p)
+
+    def test_qualname_at_and_module(self):
+        root = checkout({"src/pkg/core.py": "class A:\n    def m(self):\n        return 1/0\n\n\ndef f():\n    pass\n"})
+        self.assertEqual(hunt.qualname_at(root, "src/pkg/core.py:3"), "pkg.core.A.m")
+        self.assertEqual(hunt.qualname_at(root, "src/pkg/core.py:7"), "pkg.core.f")
+        self.assertEqual(hunt.qualname_at(root, "tests/test_x.py:3"), "")
+        self.assertEqual(hunt.module_of("src/pkg/__init__.py"), "pkg")
+
+
+class Converse(unittest.TestCase):
+    def results(self, outcome, frame="pkg/core.py:2", exc="ZeroDivisionError"):
+        return {"tests/test_pw_lens_x.py::test_a": {"outcome": outcome, "exc": exc, "frame": frame, "text": "boom"},
+                "tests/test_pw_lens_x.py::test_b": {"outcome": "passed"}}
+
+    def test_failing_test_becomes_candidate(self):
+        root = checkout({"pkg/core.py": "def f(x):\n    return 1/x\n"})
+        c = ctx(root, lambda *a, **k: "```python\n" + TWO + "```")
+        with mock.patch.object(hunt, "try_once", return_value=self.results("failure")):
+            found = hunt.converse(c, "lens", "prompt", "h", "", "x", {})
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].target_qualname, "pkg.core.f")
+        self.assertNotIn("test_b", found[0].check_source)
+        self.assertEqual(found[0].evidence["exc"], "ZeroDivisionError")
+
+    def test_errors_get_feedback_then_no_bug(self):
+        prompts = []
+
+        def model(prompt, **k):
+            prompts.append(prompt)
+            return "```python\n" + TWO + "```" if len(prompts) == 1 else "NO_BUG: nothing provable"
+        c = ctx(checkout({}), model)
+        with mock.patch.object(hunt, "try_once", return_value=self.results("error")) as run:
+            self.assertEqual(hunt.converse(c, "lens", "prompt", "h", "", "x", {}), [])
+        self.assertEqual(run.call_count, 1)
+        self.assertIn("test_a: error", prompts[1])
+
+    def test_unknown_target_is_keyed_by_test(self):
+        c = ctx(checkout({}))
+        r = {"t.py::test_a": {"outcome": "failure", "exc": "AssertionError", "frame": "tests/t.py:2", "text": ""},
+             "t.py::test_b": {"outcome": "failure", "exc": "AssertionError", "frame": "tests/t.py:4", "text": ""}}
+        found = hunt.emit(c, "lens", "", TWO, r, {})
+        self.assertEqual(len({x.fp for x in found}), 2)
+
+    def test_run_survives_a_crashing_generator(self):
+        cand = hunt.Candidate("fp1", "lens", "", "def test_x():\n    pass\n")
+        good = mock.Mock(hunt=lambda c: [cand, cand], __name__="good")
+        bad = mock.Mock(hunt=mock.Mock(side_effect=OSError("x")), __name__="bad")
+        c = ctx(checkout({}))
+        self.assertEqual(hunt.run(c, [bad, good]), [cand])
+        self.assertIn("bad: OSError: x", c.budget["errors"])
+        spent = mock.Mock(hunt=mock.Mock(side_effect=UsageLimit("spent")), __name__="spent")
+        with self.assertRaises(UsageLimit):
+            hunt.run(c, [spent])
+
+
+class Generators(unittest.TestCase):
+    def test_pbt_targets_and_source(self):
+        body = "    y = x\n" * 8
+        root = checkout({"pkg/core.py": f"def tiny(x):\n    return x\n\n\ndef big(x):\n    '''Doc.'''\n{body}    return y\n\n\n"
+                                        f"class K:\n    def meth(self, x):\n{body.replace('    ', '        ')}        return x\n"})
+        tops = pbt.targets(ctx(root), 5)
+        self.assertEqual([t[0] for t in tops], ["pkg.core.big", "pkg.core.K.meth"])
+        self.assertTrue(pbt.source_of(root / "pkg/core.py", "pkg/core.py", "pkg.core.K.meth").startswith("def meth"))
+
+    def test_pbt_shape(self):
+        text = "Falsifying example: test_p(\n    xs=[0, ''],\n    n=3,\n)\n"
+        self.assertEqual(pbt.shape({"t": {"text": text}}), "xs:list[int|str],n:int")
+
+    def test_doctest_flags_and_module(self):
+        root = checkout({"setup.cfg": "[tool:pytest]\ndoctest_optionflags = ELLIPSIS NUMBER\n"})
+        self.assertEqual(hdoctest.flags(root), "doctest.ELLIPSIS")
+        self.assertEqual(hdoctest.flags(checkout({})), "0")
+        self.assertEqual(hdoctest.module_for("src/pkg/core.py", "pkg.core.f"), "pkg.core")
+
+    def test_taint_rule(self):
+        self.assertIsNone(static.taint_rule({}))
+        rule = static.taint_rule({"sources": [{"function": "pkg.io.load", "param": "path"},
+                                              {"function": "x; rm -rf", "param": "p"}], "sinks": ["evil(", "yaml.load"]})
+        self.assertIn("regex: ^(load)$", rule)
+        self.assertIn("focus-metavariable: $P", rule)
+        self.assertNotIn("rm -rf", rule)
+        self.assertNotIn("evil", rule)
+
+
+class Dedupe(unittest.TestCase):
+    cand = hunt.Candidate("fp1", "pbt", "pkg.core.parse", "def test_x():\n    pass\n", {"exc": "ValueError"})
+
+    def test_seen_skips_search(self):
+        with mock.patch.object(dedupe, "gh") as gh:
+            self.assertEqual(dedupe.check("o/r", self.cand, {"fp1"})["verdict"], "seen")
+        gh.assert_not_called()
+
+    def test_judge_picks_a_hit(self):
+        items = {"items": [{"html_url": "https://github.com/o/r/issues/7", "title": "parse fails", "body": "", "state": "open"}]}
+        with mock.patch.object(dedupe, "gh", return_value=items) as gh:
+            out = dedupe.check("o/r", self.cand, set(), llm=lambda *a, **k: '{"duplicate": 0}')
+        self.assertEqual(out, {"verdict": "duplicate", "match": "https://github.com/o/r/issues/7", "hits": 2})
+        self.assertIn("repo:o/r is:issue parse ValueError", gh.call_args_list[0].kwargs["q"])
+        with mock.patch.object(dedupe, "gh", return_value=items):
+            self.assertEqual(dedupe.check("o/r", self.cand, set(), llm=lambda *a, **k: "{}")["verdict"], "new")
+
+    def test_bench_mode_never_searches(self):
+        with mock.patch.object(dedupe, "gh") as gh:
+            self.assertEqual(dedupe.check("o/r", self.cand, set(), search=False)["verdict"], "new")
+        gh.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
