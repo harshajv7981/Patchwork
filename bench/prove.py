@@ -11,7 +11,8 @@ must be rejected, and import-error and fixture tests that must be classified `er
 one of the case's `trials`.
 bugsinpy, swt_lite: each benchmark bug's own test and fix, which should be proven. Not part of
 the Phase 3 gate (not in the default sets): the share proven is the env-and-oracle ceiling for the
-Phase 4 hunt gate, which can't find a bug whose repo it can't set up.
+Phase 4 hunt gate, which can't find a bug whose repo it can't set up. Their environments come from
+each benchmark's own pins (bench/pins.py), not the env layer.
 
 Cases that share a repo and base commit share one env build (env.build with need_pass=False:
 the sampled file must collect and run, prior failures are allowed). No Claude is used unless
@@ -32,6 +33,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pins
 from check import BENCH, git
 from env import pick_test
 
@@ -90,15 +92,25 @@ def environment(first: dict, work: Path, propose) -> dict:
     if repo is None:
         return {"verdict": "clone_failed", "env_seconds": 0}
     sample = next((f for f in first.get("test_files", []) if (repo / f).is_file()), None) \
-        or pick_test(repo, random.Random(0))
+        or next((f for f in sorted(minimize.files(first.get("test_patch", "")),  # tests.py before models.py
+                                   key=lambda f: not Path(f).name.startswith("test"))
+                 if oracle.is_test_module(f) and (repo / f).is_file()), None) \
+        or pick_test(repo, random.Random(0))  # Django's tests.py files aren't pytest-named test_files
     try:
-        build = env.build(first["repo"], repo, sample, propose=propose, step_timeout=600, need_pass=False)
+        build = pins.build(first, repo, sample) if pins.applies(first) else \
+            env.build(first["repo"], repo, sample, propose=propose, step_timeout=600, need_pass=False)
     except Exception as e:  # one repo's docker failure must not end the whole bench
         build = {"ok": False, "reason": f"{type(e).__name__}: {e}"[:300]}
     env_seconds = round(time.monotonic() - start)
     if not build.get("ok"):
-        return {"verdict": "env_failed", "env_seconds": env_seconds, "detail": build.get("reason", "")}
-    image = sandbox.checkout_image(build["image"], repo)  # a warm cache hit holds another commit's source
+        out = (build.get("verify") or {}).get("out", "")
+        errors = "\n".join(l for l in out.splitlines() if l.startswith(("E   ", "ImportError", "ModuleNotFoundError")))
+        tail = next((st.get("tail", "") for st in build.get("steps", []) if not st.get("ok")), "") \
+            or errors or out
+        return {"verdict": "env_failed", "env_seconds": env_seconds,
+                "detail": (build.get("reason", "") + ("\n" + tail[-600:] if tail else ""))}
+    image = build["image"] if build.get("pinned") else \
+        sandbox.checkout_image(build["image"], repo)  # a warm cache hit holds another commit's source
     tools = impact.tools(image, repo)
     return {"repo": repo, "image": image, "tools": tools, "variant": build["verify"]["variant"],
             "images": [image] + ([tools] if tools != image else []), "env_seconds": env_seconds,
@@ -191,7 +203,10 @@ def main() -> int:
     i, n = map(int, args.shard.split("/"))
     repos = sorted({c["repo"] for c in cases})
     mine = set(repos[i::n])  # by repo, so a repo's later commits reuse its cached env on the same runner
-    plan = [g for g in groups.values() if g[0]["repo"] in mine]
+    # pinned envs are built fresh per commit and share no cache, so deal their groups out one by one
+    # (by repo, one shard got Django, pandas, sympy and sklearn: 46 of the 80 cases)
+    pinned = sorted((g for g in groups.values() if pins.applies(g[0])), key=lambda g: (g[0]["repo"], g[0]["id"]))
+    plan = [g for g in groups.values() if not pins.applies(g[0]) and g[0]["repo"] in mine] + pinned[i::n]
 
     results: list[dict] = []
     out = BENCH / "results" / f"prove-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}{'' if n == 1 else f'-{i}of{n}'}.json"

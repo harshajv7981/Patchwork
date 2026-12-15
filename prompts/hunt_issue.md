@@ -19,5 +19,5 @@ now, and pass once the problem is fixed the way the issue asks.
 - No network, no subprocess, files only under `tmp_path`. The file will be saved in
   `{test_dir}`, and the project's own test helpers and fixtures there may be imported.
 
-Reply with the whole test file in one ```python block. If the issue cannot be reproduced
+{runner_note}Reply with the whole test file in one ```python block. If the issue cannot be reproduced
 with a test, reply with NO_BUG and one line on why.

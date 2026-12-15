@@ -23,8 +23,9 @@ from patchwork.prove import minimize, oracle
 SUITE_TIMEOUT = 1800
 
 HAVE = "python -c 'import coverage, pytest_cov, pytest_timeout, hypothesis' && python -m {lint} --version >/dev/null && echo PW_HAVE"
-INSTALL = ('uv pip install -q coverage pytest-cov pytest-timeout hypothesis {lint} '
-           '"pytest==$(python -c "import pytest; print(pytest.__version__)")"')
+PKGS = ('coverage pytest-cov pytest-timeout hypothesis {lint} '
+        '"pytest==$(python -c "import pytest; print(pytest.__version__)")"')
+INSTALL = f"uv pip install -q {PKGS} || python -m pip install -q {PKGS}"  # pip: bench images of old Pythons
 
 COVER = r"""
 cd "/work/$1"; t=$2; shift 2
@@ -69,6 +70,8 @@ def tools(image: str, checkout: Path) -> str:
 def impacted(image: str, checkout: Path, test_patch: str, fix: str, variant: dict) -> list[str] | None:
     """Node ids of the tests that execute a base line the fix's hunks span, or None when the
     suite couldn't be measured."""
+    if variant.get("runner") == "django":  # ponytail: coverage contexts are pytest's; Django's runner falls back
+        return None
     lines = {f: sorted(ns) for f, ns in minimize.changed_lines(fix, "old").items()}
     files = oracle.overlay(Path(checkout), [test_patch])
     rc, out = oracle.exec_script(image, COVER, files, [json.dumps(lines)],
@@ -87,7 +90,7 @@ def check(image: str, checkout: Path, test_patch: str, fix: str, variant: dict |
     mode = "coverage"
     if ids is None:
         mode = "test files (suite not measured)"
-        ids = [oracle.relpath(f, v["cwd"]) for f in minimize.files(test_patch) if oracle.is_test_code(f)]
+        ids = [oracle.relpath(f, v["cwd"]) for f in minimize.files(test_patch) if oracle.is_test_module(f)]
     if not ids:
         return {"ok": True, "mode": mode, "impacted": 0, "before": [], "after": [], "broken": []}
 
