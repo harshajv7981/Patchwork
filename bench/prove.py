@@ -11,7 +11,8 @@ must be rejected, and import-error and fixture tests that must be classified `er
 one of the case's `trials`.
 bugsinpy, swt_lite: each benchmark bug's own test and fix, which should be proven. Not part of
 the Phase 3 gate (not in the default sets): the share proven is the env-and-oracle ceiling for the
-Phase 4 hunt gate, which can't find a bug whose repo it can't set up.
+Phase 4 hunt gate, which can't find a bug whose repo it can't set up. Their environments come from
+each benchmark's own pins (bench/pins.py), not the env layer.
 
 Cases that share a repo and base commit share one env build (env.build with need_pass=False:
 the sampled file must collect and run, prior failures are allowed). No Claude is used unless
@@ -32,6 +33,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pins
 from check import BENCH, git
 from env import pick_test
 
@@ -90,15 +92,19 @@ def environment(first: dict, work: Path, propose) -> dict:
     if repo is None:
         return {"verdict": "clone_failed", "env_seconds": 0}
     sample = next((f for f in first.get("test_files", []) if (repo / f).is_file()), None) \
-        or pick_test(repo, random.Random(0))
+        or next((f for f in minimize.files(first.get("test_patch", "")) if f.endswith(".py")
+                 and oracle.is_test_code(f) and (repo / f).is_file()), None) \
+        or pick_test(repo, random.Random(0))  # Django's tests.py files aren't pytest-named test_files
     try:
-        build = env.build(first["repo"], repo, sample, propose=propose, step_timeout=600, need_pass=False)
+        build = pins.build(first, repo, sample) if pins.applies(first) else \
+            env.build(first["repo"], repo, sample, propose=propose, step_timeout=600, need_pass=False)
     except Exception as e:  # one repo's docker failure must not end the whole bench
         build = {"ok": False, "reason": f"{type(e).__name__}: {e}"[:300]}
     env_seconds = round(time.monotonic() - start)
     if not build.get("ok"):
         return {"verdict": "env_failed", "env_seconds": env_seconds, "detail": build.get("reason", "")}
-    image = sandbox.checkout_image(build["image"], repo)  # a warm cache hit holds another commit's source
+    image = build["image"] if build.get("pinned") else \
+        sandbox.checkout_image(build["image"], repo)  # a warm cache hit holds another commit's source
     tools = impact.tools(image, repo)
     return {"repo": repo, "image": image, "tools": tools, "variant": build["verify"]["variant"],
             "images": [image] + ([tools] if tools != image else []), "env_seconds": env_seconds,

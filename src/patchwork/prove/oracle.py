@@ -21,6 +21,11 @@ laid over /work inside each test container, so one image serves every run.
 7. minimize.lint: the repo's linter flags no line the fix adds.
 
 The report's `verdict` is `proven` or the first check that failed.
+
+Tests run under pytest, or, with a variant whose `runner` is "django", under Django's own
+tests/runtests.py (Django's suite is unittest-based and needs its runner's settings and apps).
+Its verbose output is read into the same {node id: result} shape, with pytest's meaning of an
+outcome: an exception inside a test is a `failure`, and only class or module setup is an `error`.
 """
 from __future__ import annotations
 
@@ -114,6 +119,16 @@ done
 """
 
 
+DJANGO = PRELUDE + r"""
+cd "/work/$1"; n=$2; t=$3; shift 3
+export LANG=C.UTF-8 LC_ALL=C.UTF-8
+for i in $(seq 1 "$n"); do
+  timeout "$t" python tests/runtests.py --settings=test_sqlite --parallel 1 -v 2 "$@" "${IDS[@]}" > /tmp/pw/o.txt 2>&1
+  echo "PW_RC=$?"; echo PW_UNITTEST; cat /tmp/pw/o.txt; echo; echo PW_END
+done
+"""
+
+
 def exec_script(image: str, script: str, files: dict[str, bytes], ids: list[str] = (),
                 args: list[str] = (), timeout: float = 900) -> tuple[int, str]:
     """Run `script` (after PRELUDE lays `files` over /work) in the no-network test sandbox."""
@@ -143,6 +158,11 @@ def pytest_runs(image: str, files: dict[str, bytes], targets: list[str], n: int,
     Returns one {node id: result} per run that wrote a JUnit report, so fewer than `n` means a
     run timed out or crashed."""
     v = variant or {"cwd": "", "args": []}
+    if v.get("runner") == "django":
+        _, out = exec_script(image, DJANGO, files, [django_label(t) for t in targets],
+                             [v["cwd"], str(n), str(int(timeout)), *v["args"]], timeout=n * (timeout + 30) + 120)
+        got = [parse_unittest(x) for x in re.findall(r"PW_UNITTEST\n(.*?)\nPW_END", out, re.S)]
+        return [g for g in got if g]
     runs: list[dict[str, dict]] | None = None
     for batch in batches(targets):
         _, out = exec_script(image, PYTEST, files, batch, [v["cwd"], str(n), str(int(timeout)), *v["args"]],
@@ -150,6 +170,58 @@ def pytest_runs(image: str, files: dict[str, bytes], targets: list[str], n: int,
         got = [parse_junit(x, v["cwd"]) for x in re.findall(r"PW_JUNIT\n(.*?)\nPW_END", out, re.S) if x.strip()]
         runs = got if runs is None else [a | b for a, b in zip(runs, got)]
     return runs or []
+
+
+def django_label(target: str) -> str:
+    """tests/app/tests.py::Class::test -> app.tests.Class.test (runtests.py's test label)."""
+    path, _, inner = target.partition("::")
+    parts = re.sub(r"\.py$", "", path).split("/")
+    return ".".join((parts[1:] if parts[0] == "tests" else parts) + (inner.split("::") if inner else []))
+
+
+HEAD = re.compile(r"^([\w.]+) \(([\w.]+)\)")
+STATUS = re.compile(r" \.\.\. (ok|FAIL|ERROR|skipped|expected failure|unexpected success)\b")
+OUTCOME = {"ok": "passed", "FAIL": "failure", "ERROR": "failure", "skipped": "skipped",
+           "expected failure": "passed", "unexpected success": "failure"}
+LEVEL = {"setUpClass", "tearDownClass", "setUpModule", "tearDownModule"}
+
+
+def unittest_node(name: str, where: str) -> tuple[str, bool]:
+    """(node id, test-level?) for unittest's "name (module.Class)" (Python 3.11+ appends .name)."""
+    if where.endswith("." + name):
+        where = where[:-len(name) - 1]
+    if where.startswith("unittest."):  # _FailedTest: `name` is the module that failed to import
+        return "tests/" + name.replace(".", "/") + ".py", False
+    parts = where.split(".")
+    cls = parts.pop() if parts[-1][:1].isupper() else None
+    file = "tests/" + "/".join(parts) + ".py"
+    if name in LEVEL or not cls:
+        return file, False
+    return f"{file}::{cls}::{name}", True
+
+
+def parse_unittest(text: str) -> dict[str, dict]:
+    """{node id: {outcome, exc, frame, text}} from `runtests.py -v 2` output; {} when no test ran."""
+    if not re.search(r"^Ran \d+ tests?", text, re.M):
+        return {}
+    out: dict[str, dict] = {}
+    pending = None
+    for line in text.splitlines():
+        h = HEAD.match(line)
+        if h:
+            pending = h.groups()
+        s = STATUS.search(line)
+        if s and pending:
+            node, test_level = unittest_node(*pending)
+            out[node] = {"outcome": OUTCOME[s.group(1)] if test_level else "error"}
+            pending = None
+    for m in re.finditer(r"^(FAIL|ERROR): ([\w.]+) \(([\w.]+)\)[^\n]*\n-{20,}\n(.*?)(?=^={20,}$|^-{20,}\nRan |\Z)",
+                         text, re.M | re.S):
+        node, test_level = unittest_node(m.group(2), m.group(3))
+        exc, frame = parse_traceback(m.group(4))
+        out[node] = {"outcome": "failure" if test_level else "error", "exc": exc, "frame": frame,
+                     "text": m.group(4)[-1500:]}
+    return out
 
 
 def parse_junit(text: str, cwd: str = "") -> dict[str, dict]:

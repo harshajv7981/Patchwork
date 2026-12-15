@@ -1,0 +1,182 @@
+"""Bench-only environments from each benchmark's own pins, for the Phase 4 gate sets.
+
+  build(case, checkout, test_file) -> dict   (env.build's shape: ok, image, verify{variant}, reason)
+
+BugsInPy and SWT-bench Lite bugs date from 2015 to 2022 and need Python 3.6 to 3.9 with packages of
+their time, which Patchwork's own env layer (Python 3.10+, newest compatible releases) can't give
+them. So the gate builds what each benchmark itself pins, and scores the hunters, not the env layer:
+
+- BugsInPy: the case's `pins` (build_external.py pins): bug.info's Python, the bug's frozen
+  requirements (installed --no-deps, one by one when the set fails) and its setup.sh lines.
+- SWT-bench Lite: the instance's SWE-bench version (looked up once on HuggingFace and cached in
+  bench/results), then that version's SWE-bench spec from bench/swe_specs.json: Python, packages,
+  pip_packages, pre_install and install. Django runs its own runner (oracle's `django` variant).
+
+Each Python gets a plain base image (`pw-bench:<python>`, from the official python image plus the
+sandbox user); steps run in the same build sandbox as env.build (PyPI and Debian egress only).
+Success is env.build's need_pass=False: the sampled test file collects and runs.
+ponytail: no image cache; every group builds from scratch (pandas compiles for ~15 minutes).
+"""
+from __future__ import annotations
+
+import json
+import re
+import shlex
+import time
+import urllib.request
+import uuid
+from pathlib import Path
+
+from patchwork import env
+from patchwork.env import sandbox
+from patchwork.prove import oracle
+
+BENCH = Path(__file__).resolve().parent
+SPECS = json.loads((BENCH / "swe_specs.json").read_text())
+VERSIONS = BENCH / "results" / "swe_versions.json"
+SWE_LITE = ("https://datasets-server.huggingface.co/rows?dataset=princeton-nlp/SWE-bench_Lite"
+            "&config=default&split=test")
+SETS = ("bugsinpy", "swt_lite")
+STEP_TIMEOUT = 2400
+BASE = """FROM python:{py}
+RUN useradd -m -u 1000 pw && mkdir -p /work /venv /cache && chown pw:pw /work /venv /cache
+WORKDIR /work
+"""
+# ponytail: setuptools 58 dropped use_2to3 and 60 swapped in its own distutils, both of which
+# break builds of this era; a spec's own setuptools pin, installed later, still wins
+VENV = "python -m venv /venv && python -m pip install -q -U 'pip<24.1' 'setuptools<58' wheel"
+HEAVY_APT = re.compile(r"\b(texlive\S*|cm-super|dvipng|ffmpeg|imagemagick)\b")
+
+
+def applies(case: dict) -> bool:
+    return case.get("set") in SETS
+
+
+def base_image(python: str) -> str:
+    tag = f"pw-bench:{python}"
+    if sandbox.docker("image", "inspect", tag).returncode:
+        r = sandbox.docker("build", "-q", "-t", tag, "-", input=BASE.format(py=python).encode(), timeout=1800)
+        if r.returncode:
+            raise RuntimeError(f"base image python:{python}: {r.stderr.decode()[-300:]}")
+    return tag
+
+
+def swe_version(instance: str) -> str | None:
+    """The SWE-bench version of an SWT-bench Lite instance (SWT-bench Lite is drawn from SWE-bench Lite)."""
+    known = json.loads(VERSIONS.read_text()) if VERSIONS.is_file() else {}
+    if instance not in known:
+        rows, offset = [], 0
+        while True:
+            with urllib.request.urlopen(f"{SWE_LITE}&offset={offset}&length=100", timeout=60) as r:
+                page = json.load(r)["rows"]
+            rows += [p["row"] for p in page]
+            offset += len(page)
+            if len(page) < 100:
+                break
+        known = {r["instance_id"]: r["version"] for r in rows}
+        VERSIONS.parent.mkdir(parents=True, exist_ok=True)
+        VERSIONS.write_text(json.dumps(known, indent=1, sort_keys=True))
+    return known.get(instance)
+
+
+def pip(args: list[str]) -> str:
+    return "python -m pip install " + " ".join(shlex.quote(a) for a in args)
+
+
+def requirements(path: str, flags: str = "") -> str:
+    """Install a requirements file whole, or line by line when one line can't be installed (a
+    package that needs a system library, or a pin that left PyPI): the rest still goes in."""
+    return (f"python -m pip install -q {flags} -r {path} || grep -Ev '^\\s*(#|-|$)' {path} | while read -r l; do "
+            f"python -m pip install -q {flags} \"$l\" || echo \"PW_SKIP $l\"; done")
+
+
+def bugsinpy_steps(case: dict, checkout: Path) -> tuple[str, list[dict], str]:
+    pins = case["pins"]
+    steps = []
+    if pins["requirements"]:
+        reqs = "\n".join(pins["requirements"])
+        steps.append({"name": "pinned requirements", "cmd": f"cat > /tmp/req.txt <<'PW_EOF'\n{reqs}\nPW_EOF\n"
+                      + requirements("/tmp/req.txt", "--no-deps")})
+    setup = [re.sub(r"^(pip3?|python3) ", lambda m: "python -m pip " if m.group(1).startswith("pip") else "python ", l)
+             for l in pins["setup"]]
+    for line in setup:
+        steps.append({"name": f"setup: {line[:60]}", "cmd": line})
+    if not any(re.search(r"setup\.py|pip install (-e )?\.", l) for l in setup) \
+            and any((checkout / f).is_file() for f in ("setup.py", "pyproject.toml")):
+        steps.append({"name": "project", "cmd": "python -m pip install -q --no-deps -e ."})
+    return pins["python"], steps, "pytest"
+
+
+def swt_steps(case: dict, checkout: Path) -> tuple[str, list[dict], str]:
+    version = swe_version(case["id"])
+    spec = SPECS["specs"][case["repo"]].get(version or "")
+    if not spec:
+        raise LookupError(f"no SWE-bench spec for {case['repo']} {version}")
+    steps = []
+    pre = [l for l in spec.get("pre_install", []) if "apt-get -y upgrade" not in l]
+    if pre:
+        steps.append({"name": "pre_install", "root": True,
+                      "cmd": "\n".join(HEAVY_APT.sub("", l).replace("apt-get -y update && ", "apt-get -y update; ")
+                                       for l in pre)})
+    packages = spec.get("packages", "")
+    if packages == "requirements.txt":
+        for req in SPECS["reqs"].get(case["repo"]) or []:
+            if (checkout / req).is_file():
+                steps.append({"name": f"requirements {req}", "cmd": requirements(shlex.quote(req))})
+    elif packages and packages != "environment.yml":  # conda envs are out of reach; pip_packages carry the pins
+        steps.append({"name": "packages", "cmd": "python -m pip install -q " + packages})
+    if spec.get("pip_packages"):
+        steps.append({"name": "pip_packages", "cmd": pip(["-q", *spec["pip_packages"]])})
+    steps.append({"name": "install", "cmd": spec["install"]})
+    return spec["python"], steps, "django" if case["repo"] == "django/django" else "pytest"
+
+
+def verify(image: str, test_file: str, runner: str) -> dict:
+    if runner == "django":
+        variant = {"cwd": "", "args": [], "runner": "django"}
+        runs = oracle.pytest_runs(image, {}, [test_file], 1, variant)
+        got = runs[0] if runs else {}
+        return {"ok": bool(got), "collected": len(got), "run_rc": 1 if got else None, "variant": variant,
+                "out": "" if got else "Django's runner ran no tests"}
+    return env.verify(image, test_file)
+
+
+def build(case: dict, checkout: Path, test_file: str) -> dict:
+    t0 = time.monotonic()
+    python, steps, runner = (bugsinpy_steps if case["set"] == "bugsinpy" else swt_steps)(case, Path(checkout))
+    steps += [{"name": "pytest", "cmd": "python -c 'import pytest' 2>/dev/null || " + pip(["-q", "pytest"])}] \
+        if runner == "pytest" else []
+    result: dict = {"repo": case["repo"], "python": python, "pinned": True, "warm": False, "steps": []}
+    sandbox.ensure_proxy()
+    volume = f"pw-cache-{uuid.uuid4().hex[:12]}"
+    wip: list[str] = []
+    try:
+        image = sandbox.checkout_image(base_image(python), checkout)
+        wip.append(image)
+        for s in [{"name": "venv", "cmd": VENV}, *steps]:
+            st = time.monotonic()
+            ok, out, new = sandbox.build_step(image, s["cmd"], volume, root=s.get("root", False), timeout=STEP_TIMEOUT)
+            if ok:
+                wip.append(new)
+                image = new
+            result["steps"].append({"name": s["name"], "ok": ok, "seconds": round(time.monotonic() - st, 1),
+                                    **({} if ok else {"tail": out[-800:]})})
+            if not ok and s["name"] == "venv":
+                break
+        v = verify(image, test_file, runner)
+        good = bool(v.get("ok") or (v.get("collected") and v.get("run_rc") == 1))
+        result.update(ok=good, image=image, verify=v)
+        if good:
+            wip.remove(image)  # the caller keeps (and removes) it
+        else:
+            failed = [s["name"] for s in result["steps"] if not s["ok"]]
+            result["reason"] = (f"install failed: {failed[0]}" if failed and not v.get("collected")
+                                else "no tests collected" if not v.get("collected") else "sampled file fails")
+        return result
+    except Exception as e:
+        return result | {"ok": False, "reason": f"{type(e).__name__}: {e}"[:300]}
+    finally:
+        result["build_seconds"] = round(time.monotonic() - t0, 1)
+        sandbox.docker("volume", "rm", "-f", volume)
+        if wip:
+            sandbox.docker("rmi", *reversed(wip))

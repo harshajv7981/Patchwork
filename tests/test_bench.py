@@ -113,3 +113,44 @@ class ProveTestSide(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Pins(unittest.TestCase):
+    def test_bugsinpy(self):
+        import pins
+        case = {"set": "bugsinpy", "repo": "x/proj", "pins": {"python": "3.7", "requirements": ["a==1", "b==2"],
+                                                              "setup": ["pip3 install cython", "python3 setup.py build_ext"]}}
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "setup.py").write_text("")
+            py, steps, runner = pins.bugsinpy_steps(case, Path(d))
+        self.assertEqual((py, runner), ("3.7", "pytest"))
+        self.assertIn("a==1\nb==2", steps[0]["cmd"])
+        self.assertEqual([s["cmd"] for s in steps[1:]], ["python -m pip install cython", "python setup.py build_ext"])
+
+    def test_bugsinpy_installs_the_project_when_setup_does_not(self):
+        import pins
+        case = {"set": "bugsinpy", "repo": "x/proj", "pins": {"python": "3.8", "requirements": [], "setup": []}}
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "setup.py").write_text("")
+            _, steps, _ = pins.bugsinpy_steps(case, Path(d))
+        self.assertEqual([s["name"] for s in steps], ["project"])
+
+    def test_swt(self):
+        import pins
+        case = {"set": "swt_lite", "id": "django__django-1", "repo": "django/django"}
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "tests" / "requirements").mkdir(parents=True)
+            (Path(d) / "tests" / "requirements" / "py3.txt").write_text("asgiref\n")
+            old = pins.swe_version
+            pins.swe_version = lambda _: "3.0"
+            try:
+                py, steps, runner = pins.swt_steps(case, Path(d))
+            finally:
+                pins.swe_version = old
+        self.assertEqual((py, runner), ("3.6", "django"))
+        self.assertEqual([s["name"] for s in steps], ["requirements tests/requirements/py3.txt", "install"])
+
+    def test_every_bugsinpy_case_has_pins(self):
+        for path in (Path(prove.BENCH) / "cases" / "bugsinpy").glob("*.json"):
+            pins = json.loads(path.read_text())["pins"]
+            self.assertRegex(pins["python"], r"^3\.\d+$", path.name)

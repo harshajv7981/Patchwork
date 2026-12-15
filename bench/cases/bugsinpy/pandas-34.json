@@ -7,5 +7,35 @@
   "fix_patch": "diff --git a/pandas/core/resample.py b/pandas/core/resample.py\nindex 9e3318db3..2e1dcf8da 100644\n--- a/pandas/core/resample.py\n+++ b/pandas/core/resample.py\n@@ -1422,13 +1422,15 @@ class TimeGrouper(Grouper):\n         # because replace() will swallow the nanosecond part\n         # thus last bin maybe slightly before the end if the end contains\n         # nanosecond part and lead to `Values falls after last bin` error\n+        # GH 25758: If DST lands at midnight (e.g. 'America/Havana'), user feedback\n+        # has noted that ambiguous=True provides the most sensible result\n         binner = labels = date_range(\n             freq=self.freq,\n             start=first,\n             end=last,\n             tz=ax.tz,\n             name=ax.name,\n-            ambiguous=\"infer\",\n+            ambiguous=True,\n             nonexistent=\"shift_forward\",\n         )\n \n",
   "test_files": [
     "pandas/tests/resample/test_datetime_index.py"
-  ]
+  ],
+  "pins": {
+    "python": "3.8",
+    "requirements": [
+      "atomicwrites==1.4.0",
+      "attrs==19.3.0",
+      "colorama==0.4.3",
+      "cycler==0.10.0",
+      "Cython==0.29.19",
+      "hypothesis==5.15.1",
+      "kiwisolver==1.2.0",
+      "matplotlib==3.2.1",
+      "more-itertools==8.3.0",
+      "numpy==1.18.4",
+      "packaging==20.4",
+      "pluggy==0.13.1",
+      "py==1.8.1",
+      "pyparsing==2.4.7",
+      "pytest==5.4.2",
+      "python-dateutil==2.8.1",
+      "pytz==2020.1",
+      "six==1.15.0",
+      "sortedcontainers==2.1.0",
+      "wcwidth==0.1.9"
+    ],
+    "setup": [
+      "pip install cython",
+      "pip install numpy",
+      "python setup.py build_ext --inplace -j 0"
+    ]
+  }
 }

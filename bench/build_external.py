@@ -3,8 +3,10 @@
 
   build_external.py swt_lite    # 50 of SWT-bench Lite's 276 instances (HuggingFace)
   build_external.py bugsinpy    # 30 of BugsInPy's bugs (GitHub)
+  build_external.py pins        # add each BugsInPy case's pinned Python, packages and setup
 
-Both samples use a fixed seed, so a rebuild picks the same cases.
+Both samples use a fixed seed, so a rebuild picks the same cases. SWT-bench Lite cases store no
+pins: bench/pins.py looks their SWE-bench version up at run time.
 """
 from __future__ import annotations
 
@@ -12,6 +14,8 @@ import json
 import random
 import subprocess
 import sys
+import re
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -48,6 +52,43 @@ def _info(text: str) -> dict:
     return {k.strip(): v.strip().strip('"') for k, _, v in (line.partition("=") for line in text.splitlines()) if v}
 
 
+RAW = "https://raw.githubusercontent.com/soarsmu/BugsInPy/master/"
+
+
+def _text(data: bytes) -> str:
+    """BugsInPy's requirements files are a mix of UTF-8 and UTF-16 (pip freeze on Windows)."""
+    return data.decode("utf-16") if data[:2] in (b"\xff\xfe", b"\xfe\xff") else data.decode("utf-8", "replace")
+
+
+def _get(path: str) -> str:
+    try:
+        with urllib.request.urlopen(RAW + path, timeout=60) as r:
+            return _text(r.read())
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return ""
+        raise
+
+
+def bugsinpy_pins(case_id: str) -> dict:
+    """The Python version, frozen packages and setup lines BugsInPy pins for one bug. Dropped from
+    the freeze: the project itself (often a local dev version), editable and VCS lines, and the
+    Ubuntu-only pkg-resources==0.0.0."""
+    project, number = case_id.rsplit("-", 1)
+    bug = f"projects/{project}/bugs/{number}"
+    info = _info(_get(f"{bug}/bug.info"))
+    reqs = []
+    for line in _get(f"{bug}/requirements.txt").splitlines():
+        line = line.strip().lstrip("\ufeff")
+        name = re.split(r"[=<>!~ \[]", line, maxsplit=1)[0].lower().replace("_", "-")
+        if not line or line.startswith(("#", "-")) or "://" in line or name in (project, "pkg-resources") \
+                or re.search(r"==\S*(dev|\+)", line):
+            continue
+        reqs.append(line)
+    setup = [l.strip() for l in _get(f"{bug}/setup.sh").splitlines() if l.strip() and not l.startswith("#")]
+    return {"python": ".".join(info["python_version"].split(".")[:2]), "requirements": reqs, "setup": setup}
+
+
 def _raw(path: str) -> str:
     return gh("api", "-H", "Accept: application/vnd.github.raw", f"repos/{BUGSINPY}/contents/{path}")
 
@@ -75,11 +116,22 @@ def bugsinpy() -> list[dict]:
         cases.append({"id": f"{project}-{number}", "repo": repo, "url": f"https://github.com/{repo}/commit/{fixed}",
                       "base_sha": base, "test_patch": test_patch, "fix_patch": _raw(f"{bug}/bug_patch.txt"),
                       # BugsInPy names the test files to run; the sandbox takes pytest-named ones only
-                      "test_files": [f for f in wanted if is_test_file(f) and f in files_in(test_patch)]})
+                      "test_files": [f for f in wanted if is_test_file(f) and f in files_in(test_patch)],
+                      "pins": bugsinpy_pins(f"{project}-{number}")})
     return cases
 
 
+def add_pins() -> None:
+    for path in sorted((BENCH / "cases" / "bugsinpy").glob("*.json")):
+        case = json.loads(path.read_text())
+        case["pins"] = bugsinpy_pins(case["id"])
+        path.write_text(json.dumps(case, indent=2) + "\n")
+        print(f"{case['id']}: python {case['pins']['python']}, {len(case['pins']['requirements'])} packages")
+
+
 def main(name: str) -> None:
+    if name == "pins":
+        return add_pins()
     out = BENCH / "cases" / name
     out.mkdir(parents=True, exist_ok=True)
     for case in {"swt_lite": swt_lite, "bugsinpy": bugsinpy}[name]():

@@ -149,3 +149,63 @@ class Overlay(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+DJANGO_OUT = """Testing against Django installed in '/work/django'
+Creating test database for alias 'default'...
+test_ok (forms_tests.tests.test_forms.TestForms) ... ok
+test_bad (forms_tests.tests.test_forms.TestForms)
+Docstring first line. ... FAIL
+test_raises (forms_tests.tests.test_forms.TestForms.test_raises) ... ERROR
+test_skip (forms_tests.tests.test_forms.TestForms) ... skipped 'no PIL'
+setUpClass (forms_tests.tests.test_other.OtherTests) ... ERROR
+
+======================================================================
+FAIL: test_bad (forms_tests.tests.test_forms.TestForms)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/work/tests/forms_tests/tests/test_forms.py", line 12, in test_bad
+    self.assertEqual(f(), 2)
+AssertionError: 1 != 2
+
+======================================================================
+ERROR: test_raises (forms_tests.tests.test_forms.TestForms.test_raises)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/work/tests/forms_tests/tests/test_forms.py", line 15, in test_raises
+    f(None)
+  File "/work/django/forms/forms.py", line 40, in f
+    return x.y
+AttributeError: 'NoneType' object has no attribute 'y'
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.010s
+
+FAILED (failures=1, errors=2, skipped=1)
+"""
+
+
+class Unittest(unittest.TestCase):
+    def test_labels(self):
+        self.assertEqual(oracle.django_label("tests/forms_tests/tests/test_forms.py"), "forms_tests.tests.test_forms")
+        self.assertEqual(oracle.django_label("tests/a/tests.py::TestX::test_y"), "a.tests.TestX.test_y")
+
+    def test_parse(self):
+        got = oracle.parse_unittest(DJANGO_OUT)
+        f = "tests/forms_tests/tests/test_forms.py"
+        self.assertEqual(got[f"{f}::TestForms::test_ok"], {"outcome": "passed"})
+        self.assertEqual(got[f"{f}::TestForms::test_skip"]["outcome"], "skipped")
+        bad = got[f"{f}::TestForms::test_bad"]
+        self.assertEqual((bad["outcome"], bad["exc"], bad["frame"]), ("failure", "AssertionError", f"{f}:12"))
+        raised = got[f"{f}::TestForms::test_raises"]  # an exception in a test is pytest's failure
+        self.assertEqual((raised["outcome"], raised["exc"], raised["frame"]),
+                         ("failure", "AttributeError", "django/forms/forms.py:40"))
+        self.assertEqual(got["tests/forms_tests/tests/test_other.py"]["outcome"], "error")
+        self.assertEqual(len(got), 5)
+
+    def test_no_run_is_no_report(self):
+        self.assertEqual(oracle.parse_unittest("ImportError: no module named django\n"), {})
+
+    def test_import_failure_is_an_error(self):
+        out = "foo.tests (unittest.loader._FailedTest) ... ERROR\n\nRan 1 test in 0.0s\n"
+        self.assertEqual(oracle.parse_unittest(out), {"tests/foo/tests.py": {"outcome": "error"}})

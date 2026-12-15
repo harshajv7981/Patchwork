@@ -7,5 +7,38 @@
   "fix_patch": "diff --git a/pandas/core/arrays/interval.py b/pandas/core/arrays/interval.py\nindex 398ed75c0..0b35a031b 100644\n--- a/pandas/core/arrays/interval.py\n+++ b/pandas/core/arrays/interval.py\n@@ -27,6 +27,7 @@ from pandas.core.dtypes.common import (\n from pandas.core.dtypes.dtypes import IntervalDtype\n from pandas.core.dtypes.generic import (\n     ABCDatetimeIndex,\n+    ABCExtensionArray,\n     ABCIndexClass,\n     ABCInterval,\n     ABCIntervalIndex,\n@@ -789,6 +790,33 @@ class IntervalArray(IntervalMixin, ExtensionArray):\n         # Avoid materializing self.values\n         return self.left.size\n \n+    def shift(self, periods: int = 1, fill_value: object = None) -> ABCExtensionArray:\n+        if not len(self) or periods == 0:\n+            return self.copy()\n+\n+        if isna(fill_value):\n+            fill_value = self.dtype.na_value\n+\n+        # ExtensionArray.shift doesn't work for two reasons\n+        # 1. IntervalArray.dtype.na_value may not be correct for the dtype.\n+        # 2. IntervalArray._from_sequence only accepts NaN for missing values,\n+        #    not other values like NaT\n+\n+        empty_len = min(abs(periods), len(self))\n+        if isna(fill_value):\n+            fill_value = self.left._na_value\n+            empty = IntervalArray.from_breaks([fill_value] * (empty_len + 1))\n+        else:\n+            empty = self._from_sequence([fill_value] * empty_len)\n+\n+        if periods > 0:\n+            a = empty\n+            b = self[:-periods]\n+        else:\n+            a = self[abs(periods) :]\n+            b = empty\n+        return self._concat_same_type([a, b])\n+\n     def take(self, indices, allow_fill=False, fill_value=None, axis=None, **kwargs):\n         \"\"\"\n         Take elements from the IntervalArray.\ndiff --git a/pandas/tests/extension/base/methods.py b/pandas/tests/extension/base/methods.py\nindex 4a84a2108..22e53dbc8 100644\n--- a/pandas/tests/extension/base/methods.py\n+++ b/pandas/tests/extension/base/methods.py\n@@ -280,6 +280,13 @@ class BaseMethodsTests(BaseExtensionTests):\n         expected = empty\n         self.assert_extension_array_equal(result, expected)\n \n+    def test_shift_zero_copies(self, data):\n+        result = data.shift(0)\n+        assert result is not data\n+\n+        result = data[:0].shift(2)\n+        assert result is not data\n+\n     def test_shift_fill_value(self, data):\n         arr = data[:4]\n         fill_value = data[0]\n",
   "test_files": [
     "pandas/tests/arrays/interval/test_interval.py"
-  ]
+  ],
+  "pins": {
+    "python": "3.8",
+    "requirements": [
+      "atomicwrites==1.4.0",
+      "attrs==19.3.0",
+      "colorama==0.4.3",
+      "Cython==0.29.19",
+      "et-xmlfile==1.0.1",
+      "hypothesis==5.16.0",
+      "jdcal==1.4.1",
+      "more-itertools==8.3.0",
+      "numpy==1.18.4",
+      "openpyxl==3.0.3",
+      "packaging==20.4",
+      "pluggy==0.13.1",
+      "py==1.8.1",
+      "pyparsing==2.4.7",
+      "pytest==5.4.3",
+      "python-dateutil==2.8.1",
+      "pytz==2020.1",
+      "six==1.15.0",
+      "sortedcontainers==2.1.0",
+      "wcwidth==0.2.3",
+      "xlrd==1.2.0",
+      "XlsxWriter==1.2.9",
+      "xlwt==1.3.0"
+    ],
+    "setup": [
+      "pip install cython",
+      "pip install numpy",
+      "python setup.py build_ext --inplace -j 0"
+    ]
+  }
 }

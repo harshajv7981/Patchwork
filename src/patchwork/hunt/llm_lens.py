@@ -18,6 +18,10 @@ from patchwork.prove import oracle
 
 BATCH = 60_000  # characters of source per model call
 RETRIEVE = 100_000  # ~27k tokens
+RUNNER_NOTE = {"django": (
+    "This project's tests run with Django's own runner (tests/runtests.py), not pytest: write the test "
+    "as a class whose name starts with `Test`, subclassing `django.test.SimpleTestCase` (or `TestCase` "
+    "when it needs the database), with `self.assert...` checks, and use `tempfile` in place of `tmp_path`.\n\n")}
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
 
 
@@ -72,7 +76,7 @@ def hunt(ctx: Context) -> list[Candidate]:
                 break
         sources = batches(ctx.checkout, files, RETRIEVE, 1)
         prompt, h = llm.render("hunt_issue", repo=ctx.repo, issue=ctx.issue[:20000], sources=sources[0] if sources else "",
-                               test_dir=ctx.test_dir or ".")
+                               test_dir=ctx.test_dir or ".", runner_note=RUNNER_NOTE.get(ctx.variant.get("runner", ""), ""))
         return converse(ctx, "issue", prompt, h, "", "issue", {"files": files}, )
     out = []
     files = [f for f in ctx.scope if f.endswith(".py") and not oracle.is_test_code(f)]

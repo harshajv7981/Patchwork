@@ -7,5 +7,25 @@
   "fix_patch": "diff --git a/lib/ansible/galaxy/collection.py b/lib/ansible/galaxy/collection.py\nindex 24b13d97a1..4d7b327613 100644\n--- a/lib/ansible/galaxy/collection.py\n+++ b/lib/ansible/galaxy/collection.py\n@@ -219,12 +219,15 @@ class CollectionRequirement:\n                 requirement = req\n                 op = operator.eq\n \n-                # In the case we are checking a new requirement on a base requirement (parent != None) we can't accept\n-                # version as '*' (unknown version) unless the requirement is also '*'.\n-                if parent and version == '*' and requirement != '*':\n-                    break\n-                elif requirement == '*' or version == '*':\n-                    continue\n+            # In the case we are checking a new requirement on a base requirement (parent != None) we can't accept\n+            # version as '*' (unknown version) unless the requirement is also '*'.\n+            if parent and version == '*' and requirement != '*':\n+                display.warning(\"Failed to validate the collection requirement '%s:%s' for %s when the existing \"\n+                                \"install does not have a version set, the collection may not work.\"\n+                                % (to_text(self), req, parent))\n+                continue\n+            elif requirement == '*' or version == '*':\n+                continue\n \n             if not op(LooseVersion(version), LooseVersion(requirement)):\n                 break\n@@ -286,7 +289,13 @@ class CollectionRequirement:\n             manifest = info['manifest_file']['collection_info']\n             namespace = manifest['namespace']\n             name = manifest['name']\n-            version = manifest['version']\n+            version = to_text(manifest['version'], errors='surrogate_or_strict')\n+\n+            if not hasattr(LooseVersion(version), 'version'):\n+                display.warning(\"Collection at '%s' does not have a valid version set, falling back to '*'. Found \"\n+                                \"version: '%s'\" % (to_text(b_path), version))\n+                version = '*'\n+\n             dependencies = manifest['dependencies']\n         else:\n             display.warning(\"Collection at '%s' does not have a MANIFEST.json file, cannot detect version.\"\n@@ -877,7 +886,7 @@ def _get_collection_info(dep_map, existing_collections, collection, requirement,\n     existing = [c for c in existing_collections if to_text(c) == to_text(collection_info)]\n     if existing and not collection_info.force:\n         # Test that the installed collection fits the requirement\n-        existing[0].add_requirement(to_text(collection_info), requirement)\n+        existing[0].add_requirement(parent, requirement)\n         collection_info = existing[0]\n \n     dep_map[to_text(collection_info)] = collection_info\n",
   "test_files": [
     "test/units/galaxy/test_collection_install.py"
-  ]
+  ],
+  "pins": {
+    "python": "3.6",
+    "requirements": [
+      "argcomplete==1.11.1",
+      "cffi==1.14.0",
+      "cryptography==2.9.2",
+      "importlib-metadata==1.6.0",
+      "Jinja2==3.0.0a1",
+      "MarkupSafe==2.0.0a1",
+      "mock==4.0.2",
+      "pycparser==2.20",
+      "PyYAML==5.3.1",
+      "six==1.14.0",
+      "zipp==3.1.0"
+    ],
+    "setup": [
+      "python setup.py install",
+      "pip3 install pytest==3.10.1"
+    ]
+  }
 }

@@ -7,5 +7,10 @@
   "fix_patch": "diff --git a/lib/matplotlib/collections.py b/lib/matplotlib/collections.py\nindex b7a7219ca..74c8b936d 100644\n--- a/lib/matplotlib/collections.py\n+++ b/lib/matplotlib/collections.py\n@@ -1470,12 +1470,15 @@ class EventCollection(LineCollection):\n \n         .. plot:: gallery/lines_bars_and_markers/eventcollection_demo.py\n         \"\"\"\n-\n+        if positions is None:\n+            raise ValueError('positions must be an array-like object')\n+        # Force a copy of positions\n+        positions = np.array(positions, copy=True)\n         segment = (lineoffset + linelength / 2.,\n                    lineoffset - linelength / 2.)\n-        if positions is None or len(positions) == 0:\n+        if positions.size == 0:\n             segments = []\n-        elif hasattr(positions, 'ndim') and positions.ndim > 1:\n+        elif positions.ndim > 1:\n             raise ValueError('positions cannot be an array with more than '\n                              'one dimension.')\n         elif (orientation is None or orientation.lower() == 'none' or\n",
   "test_files": [
     "lib/matplotlib/tests/test_collections.py"
-  ]
+  ],
+  "pins": {
+    "python": "3.8",
+    "requirements": [],
+    "setup": []
+  }
 }
