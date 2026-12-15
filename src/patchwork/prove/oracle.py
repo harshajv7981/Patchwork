@@ -62,6 +62,17 @@ def is_test_code(path: str) -> bool:
         or any(d in ("tests", "test", "testing") for d in p.parts[:-1])
 
 
+DATA_DIRS = {"data", "testdata", "test_data", "fixtures", "resources", "snapshots"}
+
+
+def is_test_module(path: str) -> bool:
+    """Test code that is run, not read: Black's tests/data/*.py are inputs the tests format,
+    and pytest importing them as modules is an error unrelated to any bug."""
+    p = Path(path)
+    return p.suffix == ".py" and is_test_code(path) and p.name != "conftest.py" \
+        and not any(d in DATA_DIRS for d in p.parts[:-1])
+
+
 def overlay(checkout: Path, patches: list[str]) -> dict[str, bytes]:
     """The files `patches` touch, with the patches applied in order: {repo path: content}.
     `git apply` refuses paths outside the directory, so a patch can't write elsewhere.
@@ -310,7 +321,7 @@ def prove(image: str, checkout: Path, test_patch: str, fix_patch: str, *, varian
     def done(verdict: str, **kw) -> dict:
         return {**report, "verdict": verdict, **kw}
 
-    test_files = [f for f in minimize.files(test_patch) if f.endswith(".py") and is_test_code(f)]
+    test_files = [f for f in minimize.files(test_patch) if is_test_module(f)]
     if not test_files:
         return done("no_test", detail="the test patch changes no test file")
     try:

@@ -129,6 +129,13 @@ class WrongReason(unittest.TestCase):
         self.assertTrue(oracle.is_test_code("foo_test.py"))
         self.assertFalse(oracle.is_test_code("src/pkg/testutils.py"))
 
+    def test_is_test_module(self):
+        self.assertTrue(oracle.is_test_module("tests/test_black.py"))
+        self.assertTrue(oracle.is_test_module("tests/queries/tests.py"))
+        self.assertFalse(oracle.is_test_module("tests/data/bracketmatch.py"))
+        self.assertFalse(oracle.is_test_module("tests/conftest.py"))
+        self.assertFalse(oracle.is_test_module("tests/test-generate-context/non_ascii.json"))
+
 
 class Batches(unittest.TestCase):
     def test_same_file_name_in_separate_runs(self):

@@ -55,8 +55,8 @@ HEAVY_APT = re.compile(r"\b(texlive\S*|cm-super|dvipng|ffmpeg|imagemagick)\b")
 # against Debian's packages instead, as mplsetup.cfg allows.
 MPL_LIBS = ("apt-get -y update; DEBIAN_FRONTEND=noninteractive apt-get install -y pkg-config libpng-dev libqhull-dev"
             " && { apt-get install -y libfreetype-dev || apt-get install -y libfreetype6-dev; }")
-MPL_CFG = ("if [ -f mplsetup.cfg.template ]; then printf '[libs]\\nsystem_freetype = True\\nsystem_qhull = True\\n'"
-           " > mplsetup.cfg; fi")
+MPL_CFG = ("for f in mplsetup.cfg setup.cfg; do if [ -f $f.template ] && [ ! -f $f ]; then"  # 3.3+, then older
+           " printf '[libs]\\nsystem_freetype = True\\nsystem_qhull = True\\n' > $f; break; fi; done")
 # BugsInPy lists no requirements for matplotlib; these are the 2020 releases its Python 3.8 bugs ran on
 MPL_DEPS = "'numpy<1.20' 'cycler<0.11' 'kiwisolver<1.3' 'pyparsing<3' 'python-dateutil<2.9' 'pillow<9' certifi"
 

@@ -90,7 +90,7 @@ def check(image: str, checkout: Path, test_patch: str, fix: str, variant: dict |
     mode = "coverage"
     if ids is None:
         mode = "test files (suite not measured)"
-        ids = [oracle.relpath(f, v["cwd"]) for f in minimize.files(test_patch) if oracle.is_test_code(f)]
+        ids = [oracle.relpath(f, v["cwd"]) for f in minimize.files(test_patch) if oracle.is_test_module(f)]
     if not ids:
         return {"ok": True, "mode": mode, "impacted": 0, "before": [], "after": [], "broken": []}
 
