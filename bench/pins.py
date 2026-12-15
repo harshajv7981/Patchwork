@@ -40,8 +40,13 @@ SWE_LITE = ("https://datasets-server.huggingface.co/rows?dataset=princeton-nlp/S
             "&config=default&split=test")
 SETS = ("bugsinpy", "swt_lite")
 STEP_TIMEOUT = 2400
+# Today's gcc warns where the gcc these projects were written for didn't, and old pandas builds
+# with -Werror; pw-cc drops a bare -Werror (named -Werror=... switches stay) and passes the rest on
 BASE = """FROM python:{py}
 RUN useradd -m -u 1000 pw && mkdir -p /work /venv /cache && chown pw:pw /work /venv /cache
+RUN printf '#!/bin/sh\\nfor a; do shift; [ "$a" = -Werror ] || set -- "$@" "$a"; done\\nexec gcc "$@"\\n' \\
+      > /usr/local/bin/pw-cc && chmod 755 /usr/local/bin/pw-cc
+ENV CC=pw-cc
 WORKDIR /work
 """
 # ponytail: setuptools 58 dropped use_2to3 and 60 swapped in its own distutils, both of which
@@ -80,7 +85,7 @@ def applies(case: dict) -> bool:
 
 
 def base_image(python: str) -> str:
-    tag = f"pw-bench:{python}"
+    tag = f"pw-bench2:{python}"  # 2: pw-cc
     if sandbox.docker("image", "inspect", tag).returncode:
         r = sandbox.docker("build", "-q", "-t", tag, "-", input=BASE.format(py=python).encode(), timeout=1800)
         if r.returncode:
