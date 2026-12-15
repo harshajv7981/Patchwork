@@ -59,6 +59,9 @@ MPL_CFG = ("for f in mplsetup.cfg setup.cfg; do if [ -f $f.template ] && [ ! -f 
            " printf '[libs]\\nsystem_freetype = True\\nsystem_qhull = True\\n' > $f; break; fi; done")
 # BugsInPy lists no requirements for matplotlib; these are the 2020 releases its Python 3.8 bugs ran on
 MPL_DEPS = "'numpy<1.20' 'cycler<0.11' 'kiwisolver<1.3' 'pyparsing<3' 'python-dateutil<2.9' 'pillow<9' certifi"
+# 3.4's setup.py asks setup_requires for setuptools_scm, and easy_install takes the newest, which
+# needs a newer setuptools than the venv's; one already installed satisfies it
+MPL_SCM = "python -m pip install -q 'setuptools_scm<7' certifi"
 
 
 # 3.2 and 3.3 also download jquery-ui for the WebAgg backend unless its folder exists; the tests
@@ -69,7 +72,7 @@ MPL_JQUERY = ("if grep -q jquery-ui-1.12.1 setup.py; then"
 
 def matplotlib_steps() -> list[dict]:
     return [{"name": "system libs", "root": True, "cmd": MPL_LIBS},
-            {"name": "mplsetup.cfg", "cmd": MPL_CFG + "\n" + MPL_JQUERY}]
+            {"name": "mplsetup.cfg", "cmd": MPL_CFG + "\n" + MPL_JQUERY + "\n" + MPL_SCM}]
 
 
 def applies(case: dict) -> bool:
