@@ -22,16 +22,18 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import sys
 import time
 import urllib.request
 import uuid
 from pathlib import Path
 
-from patchwork import env
-from patchwork.env import sandbox
-from patchwork.prove import oracle
-
 BENCH = Path(__file__).resolve().parent
+sys.path.insert(0, str(BENCH.parent / "src"))
+from patchwork import env  # noqa: E402
+from patchwork.env import sandbox  # noqa: E402
+from patchwork.prove import oracle  # noqa: E402
+
 SPECS = json.loads((BENCH / "swe_specs.json").read_text())
 VERSIONS = BENCH / "results" / "swe_versions.json"
 SWE_LITE = ("https://datasets-server.huggingface.co/rows?dataset=princeton-nlp/SWE-bench_Lite"
