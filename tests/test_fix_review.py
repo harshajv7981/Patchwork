@@ -1,0 +1,98 @@
+"""Fix and review logic with fake models and a fake oracle (no Docker)."""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from patchwork import fix, hunt, review
+
+SRC = "def mean(xs):\n    return sum(xs) / (len(xs) - 1)\n"
+GOOD = "<<<<<<< SEARCH calc/stats.py\n    return sum(xs) / (len(xs) - 1)\n=======\n    return sum(xs) / len(xs)\n>>>>>>> REPLACE\n"
+
+
+def setup():
+    root = Path(tempfile.mkdtemp())
+    (root / "calc").mkdir()
+    (root / "calc/stats.py").write_text(SRC)
+    cand = hunt.Candidate("fp", "pbt", "calc.stats.mean", "def test_m():\n    assert 1\n",
+                          {"frame": "calc/stats.py:2", "output": "boom"})
+    ctx = hunt.Context("o/r", "img", root, {"cwd": "", "args": []}, ["calc/stats.py"], "tests")
+    return root, cand, ctx
+
+
+class Patches(unittest.TestCase):
+    def test_edit_becomes_a_git_diff(self):
+        root, _, _ = setup()
+        p = fix.to_patch(root, "Here:\n" + GOOD)
+        self.assertTrue(p.startswith("diff --git a/calc/stats.py b/calc/stats.py\n--- a/calc/stats.py\n+++ b/calc/stats.py"))
+        self.assertIn("+    return sum(xs) / len(xs)", p)
+
+    def test_bad_edits_are_refused(self):
+        root, _, _ = setup()
+        self.assertIsNone(fix.to_patch(root, "no edits"))
+        self.assertIsNone(fix.to_patch(root, GOOD.replace("(len(xs) - 1)", "(len(xs) - 2)", 1)))  # not in file
+        self.assertIsNone(fix.to_patch(root, GOOD.replace("calc/stats.py", "tests/test_x.py")))  # test code
+        self.assertIsNone(fix.to_patch(root, GOOD.replace("calc/stats.py", "../etc/passwd")))
+
+    def test_localize(self):
+        root, cand, ctx = setup()
+        self.assertEqual(fix.localize(ctx, cand), ["calc/stats.py"])
+
+
+class Fixing(unittest.TestCase):
+    def test_smallest_proven_fix_wins(self):
+        root, cand, ctx = setup()
+        replies = iter(["nothing", GOOD, GOOD])
+        ctx.llm = lambda *a, **k: next(replies)
+        proven = {"verdict": "proven", "fix": fix.to_patch(root, GOOD)}
+        with mock.patch.object(fix, "green", return_value=True), \
+                mock.patch.object(fix.oracle, "prove", return_value=proven) as prove:
+            out = fix.fix(ctx, cand, "TP", "tests/test_pw.py")
+        self.assertEqual(out["verdict"], "fixed")
+        self.assertEqual(out["rounds"], 1)
+        self.assertEqual(prove.call_count, 1)
+        self.assertEqual([t["verdict"] for t in out["tried"]], ["unusable", "proven", "same"])
+
+    def test_rounds_carry_the_reason(self):
+        root, cand, ctx = setup()
+        prompts = []
+        ctx.llm = lambda p, **k: prompts.append(p) or GOOD
+        with mock.patch.object(fix, "green", return_value=False):
+            out = fix.fix(ctx, cand, "TP", "tests/test_pw.py")
+        self.assertEqual(out["verdict"], "unfixed")
+        self.assertEqual(len(prompts), fix.PATCHES * fix.ROUNDS)
+        self.assertIn("the test still fails", prompts[-1])
+
+
+class Review(unittest.TestCase):
+    def run_panel(self, verdicts, security=False, refix=None):
+        root, cand, ctx = setup()
+        cand.evidence["security"] = security
+        replies = iter(verdicts)
+        ctx.llm = lambda *a, **k: '{"verdict": "%s", "notes": "n"}' % next(replies)
+        fixed = {"verdict": "fixed", "fix_patch": "P"}
+        with mock.patch.object(review.fixer, "fix", return_value=refix or fixed) as again:
+            return review.review(ctx, cand, "TP", "t.py", fixed), again
+
+    def test_both_must_pass(self):
+        self.assertEqual(self.run_panel(["PASS", "PASS"])[0]["verdict"], "PASS")
+        self.assertEqual(self.run_panel(["PASS", "FAIL"])[0]["verdict"], "FAIL")
+        self.assertEqual(self.run_panel(["PASS", "PASS", "FAIL"], security=True)[0]["verdict"], "FAIL")
+
+    def test_one_revise_cycle(self):
+        out, again = self.run_panel(["REVISE", "PASS", "PASS", "PASS"])
+        self.assertEqual((out["verdict"], out["rounds"]), ("PASS", 2))
+        self.assertIn("- n", again.call_args.kwargs["notes"])
+        out, _ = self.run_panel(["REVISE", "PASS", "REVISE", "PASS"])
+        self.assertEqual(out["verdict"], "FAIL")
+        out, _ = self.run_panel(["REVISE", "PASS"], refix={"verdict": "unfixed"})
+        self.assertEqual(out["verdict"], "FAIL")
+
+    def test_unreadable_reply_fails(self):
+        root, cand, ctx = setup()
+        ctx.llm = lambda *a, **k: "I think it's fine"
+        self.assertEqual(review.review(ctx, cand, "TP", "t.py", {"fix_patch": "P"})["verdict"], "FAIL")
+
+
+if __name__ == "__main__":
+    unittest.main()

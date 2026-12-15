@@ -10,6 +10,11 @@ bugsinpy  doctest, pbt, static and lens hunt in the non-test files the gold fix 
 swt_lite  the issue generator writes a test from the issue text. f2p: it failed before and passes
           with the gold fix (SWT-bench's metric); strict: the oracle proves it with the gold fix.
 
+With --stage fix (the default), each reproduced candidate also goes through fix.py and review.py.
+A *proven and passed* finding has its own proven fix and both judges' PASS; a bugsinpy case
+counts end to end when one of those is also proven by the gold fix. The 4a numbers (--stage hunt)
+stop at reproduction.
+
 Every model call is in the cost ledger (src/patchwork/llm.py). Dedupe is local only: these bugs are
 historic, so every one already has an issue. Reproduced candidates go to the results file's
 `samples`, which the 4b review stage and the labelling sheet start from. Results stay in
@@ -32,7 +37,7 @@ from pathlib import Path
 from check import BENCH
 from prove import environment, test_side
 
-from patchwork import hunt, llm
+from patchwork import fix, hunt, llm, review
 from patchwork.env import sandbox
 from patchwork.env.agent import UsageLimit
 from patchwork.hunt import doctest, llm_lens, pbt, static
@@ -67,7 +72,7 @@ def test_dir(case: dict, repo: Path) -> str:
     return next((d for d in ("tests", "test", "testing") if (repo / d).is_dir()), "")
 
 
-def run_case(case: dict, budget: dict, issue: str) -> dict:
+def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
     work = Path(tempfile.mkdtemp(prefix="pw-hunt-"))
     images: list[str] = []
     start, before = time.monotonic(), len(llm.ledger())
@@ -102,9 +107,18 @@ def run_case(case: dict, budget: dict, issue: str) -> dict:
                     ov = oracle.overlay(repo, [rep["test_patch"], gold])
                     after = oracle.pytest_runs(image, ov, [oracle.relpath(rep["test_path"], variant["cwd"])], 1, variant)
                     s["f2p"] = bool(after and after[0]) and all(r["outcome"] == "passed" for r in after[0].values())
+                if stage == "fix":
+                    f = fix.fix(ctx, c, rep["test_patch"], rep["test_path"])
+                    s["fix"], s["fix_tried"] = f["verdict"], f["tried"]
+                    if f["verdict"] == "fixed":
+                        rv = review.review(ctx, c, rep["test_patch"], rep["test_path"], f)
+                        s |= {"review": rv["verdict"], "judges": rv["judges"], "fix_patch": rv["fixed"]["fix_patch"]}
+                    s["proven_pass"] = s.get("review") == "PASS"
             samples.append(s)
         res["reproduced"] = sum(s["verdict"] == "reproduced" for s in samples)
         res["found"] = any(s.get("gold") == "proven" for s in samples)
+        res["proven_pass"] = sum(bool(s.get("proven_pass")) for s in samples)
+        res["e2e"] = any(s.get("proven_pass") and s.get("gold") == "proven" for s in samples)
         if case["set"] == "swt_lite":
             res["f2p"] = any(s.get("f2p") for s in samples)
         res["verdicts"] = {v: sum(s["verdict"] == v for s in samples) for v in sorted({s["verdict"] for s in samples})}
@@ -149,11 +163,39 @@ def summarize(results: list[dict], left: list[str] = ()) -> dict:
                # gate's "per proven finding" (which needs 4b's fix and review)
                "median_cost_per_reproduced": median([r["cost"]["cost_usd"] / r["reproduced"]
                                                      for r in hunted if r.get("reproduced")]),
-               "cost_per_found": round(sum(r["cost"]["cost_usd"] for r in rs) / len(found), 2) if found else None}
+               "cost_per_found": round(sum(r["cost"]["cost_usd"] for r in rs) / len(found), 2) if found else None,
+               "proven_pass": sum(r.get("proven_pass", 0) for r in hunted),
+               "e2e": sum(bool(r.get("e2e")) for r in hunted),
+               "e2e_ids": [r["id"] for r in hunted if r.get("e2e")],
+               # the gate's cost figure: per case, its cost over its proven and passed findings
+               "median_cost_per_proven_pass": median([r["cost"]["cost_usd"] / r["proven_pass"]
+                                                      for r in hunted if r.get("proven_pass")]),
+               "cost_per_proven_pass": round(sum(r["cost"]["cost_usd"] for r in rs)
+                                             / max(sum(r.get("proven_pass", 0) for r in hunted), 1), 2)}
         if s == "swt_lite":
             row["f2p"] = sum(bool(r.get("f2p")) for r in hunted)
         out[s] = row
     return out
+
+
+def labels(results: list[dict], n: int = 30) -> str:
+    """A Markdown sheet of up to n proven and passed findings (seeded sample) to mark by hand:
+    the gate's precision is how many of them are true bugs."""
+    import random
+    found = [s for r in results for s in r.get("samples", []) if s.get("proven_pass")]
+    pick = sorted(random.Random(0).sample(found, min(n, len(found))), key=lambda s: (s["case"], s["fp"]))
+    out = [f"# Phase 4 precision labels: {len(pick)} of {len(found)} proven and passed findings",
+           "", "Mark each one: put an x in exactly one box. A true bug is behaviour the project",
+           "documents or clearly intends that the code gets wrong, reachable by a user.", ""]
+    for i, s in enumerate(pick, 1):
+        out += [f"## {i}. {s['case']}: `{s['target'] or '(no target)'}` ({s['kind']}{', security' if s['security'] else ''})",
+                "", "- [ ] true bug", "- [ ] not a bug", "- note: ", "",
+                f"Fails with `{s.get('exc')}` at `{s.get('frame')}`. "
+                + ("The benchmark's own fix also makes it pass." if s.get("gold") == "proven"
+                   else "The benchmark's own fix does not make it pass, so this is a different bug."),
+                "", "```python", s["test"].rstrip(), "```", "", "```diff", s.get("fix_patch", "").rstrip(), "```", "",
+                *[f"> {j['judge'].removeprefix('review_')}: {j['verdict']}, {j['notes']}" for j in s.get("judges", [])], ""]
+    return "\n".join(out)
 
 
 def main() -> int:
@@ -162,10 +204,16 @@ def main() -> int:
     p.add_argument("--only", nargs="*", default=[])
     p.add_argument("--shard", default="0/1", help="i/n: every n-th case from the i-th")
     p.add_argument("--budget", nargs="*", default=[], help="key=n: targets, rounds, alarms")
+    p.add_argument("--stage", default="fix", choices=("hunt", "fix"), help="hunt: stop at reproduction (4a)")
     p.add_argument("--merge", nargs="+", type=Path)
+    p.add_argument("--labels", action="store_true", help="with --merge: write the 30-finding label sheet")
     args = p.parse_args()
     if args.merge:
         data = [json.loads(f.read_text()) for f in args.merge]
+        if args.labels:
+            sheet = BENCH / "results" / "hunt-labels.md"
+            sheet.write_text(labels([c for d in data for c in d["cases"]]))
+            print(f"wrote {sheet.relative_to(BENCH.parent)}")
         print(json.dumps(summarize([c for d in data for c in d["cases"]],
                                    [x for d in data for x in d["summary"].get("left", [])]), indent=2))
         return 0
@@ -182,14 +230,15 @@ def main() -> int:
     left: list[str] = []
     for k, case in enumerate(cases):
         try:
-            r = run_case(case, budget, text.get(case["id"], ""))
+            r = run_case(case, budget, text.get(case["id"], ""), args.stage)
         except UsageLimit:
             left = [c["id"] for c in cases[k:]]
             print(f"usage window spent; {len(left)} cases left", flush=True)
             break
         results.append(r)
-        print(f"{r['verdict']:<12} found={r.get('found', False)!s:<5} cand={r.get('candidates', 0):>2} "
-              f"repro={r.get('reproduced', 0)} ${r['cost']['cost_usd']:.2f} {r['seconds']:>5}s  {case['id']}", flush=True)
+        print(f"{r['verdict']:<12} found={r.get('found', False)!s:<5} e2e={r.get('e2e', False)!s:<5} "
+              f"cand={r.get('candidates', 0):>2} repro={r.get('reproduced', 0)} pass={r.get('proven_pass', 0)} "
+              f"${r['cost']['cost_usd']:.2f} {r['seconds']:>5}s  {case['id']}", flush=True)
         out.write_text(json.dumps({"summary": summarize(results), "cases": results}, indent=2) + "\n")
     summary = summarize(results, left)
     out.write_text(json.dumps({"summary": summary, "cases": results, "budget": budget}, indent=2) + "\n")
