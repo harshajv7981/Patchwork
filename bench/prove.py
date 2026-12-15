@@ -9,6 +9,9 @@ negative: the same bugs already fixed (-prefixed) or without their fix (-nofix);
 oracle: synthetic repos (bench/cases/oracle): a real bug that must be proven, a 1-in-3 flake that
 must be rejected, and import-error and fixture tests that must be classified `error`, in every
 one of the case's `trials`.
+bugsinpy, swt_lite: each benchmark bug's own test and fix, which should be proven. Not part of
+the Phase 3 gate (not in the default sets): the share proven is the env-and-oracle ceiling for the
+Phase 4 hunt gate, which can't find a bug whose repo it can't set up.
 
 Cases that share a repo and base commit share one env build (env.build with need_pass=False:
 the sampled file must collect and run, prior failures are allowed). No Claude is used unless
@@ -36,7 +39,7 @@ from patchwork import env
 from patchwork.env import sandbox
 from patchwork.prove import impact, minimize, oracle
 
-SETS = ("history", "negative", "oracle")
+SETS = ("history", "negative", "oracle", "bugsinpy", "swt_lite")
 
 
 def checkout_for(case: dict, root: Path) -> Path | None:
@@ -71,7 +74,7 @@ def test_side(case: dict) -> tuple[str, str]:
 
 
 def passed(case: dict, verdicts: list[str]) -> bool:
-    if case["set"] == "history":
+    if case["set"] in ("history", "bugsinpy", "swt_lite"):
         return verdicts == ["proven"]
     if case["set"] == "negative":
         return "proven" not in verdicts
@@ -152,7 +155,7 @@ def summarize(results: list[dict]) -> dict:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--set", nargs="+", default=list(SETS), choices=SETS)
+    p.add_argument("--set", nargs="+", default=list(SETS[:3]), choices=SETS)
     p.add_argument("--only", nargs="*", default=[])
     p.add_argument("--trials", type=int, help="oracle set: trials per case (default: each case's own)")
     p.add_argument("--agent", action="store_true", help="env agent fallback via the Claude CLI")
