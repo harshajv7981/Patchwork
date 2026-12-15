@@ -200,7 +200,10 @@ def main() -> int:
     i, n = map(int, args.shard.split("/"))
     repos = sorted({c["repo"] for c in cases})
     mine = set(repos[i::n])  # by repo, so a repo's later commits reuse its cached env on the same runner
-    plan = [g for g in groups.values() if g[0]["repo"] in mine]
+    # pinned envs are built fresh per commit and share no cache, so deal their groups out one by one
+    # (by repo, one shard got Django, pandas, sympy and sklearn: 46 of the 80 cases)
+    pinned = sorted((g for g in groups.values() if pins.applies(g[0])), key=lambda g: (g[0]["repo"], g[0]["id"]))
+    plan = [g for g in groups.values() if not pins.applies(g[0]) and g[0]["repo"] in mine] + pinned[i::n]
 
     results: list[dict] = []
     out = BENCH / "results" / f"prove-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}{'' if n == 1 else f'-{i}of{n}'}.json"
