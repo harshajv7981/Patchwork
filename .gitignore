@@ -14,3 +14,6 @@ bench/results/bot-*
 bench/results/env-*
 # proof oracle results name the same repos and cases
 bench/results/prove-*
+# hunt results hold candidate bugs, some of them security findings
+bench/results/hunt-*
+bench/results/swt_issues.json
