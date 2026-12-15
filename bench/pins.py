@@ -129,7 +129,10 @@ def swt_steps(case: dict, checkout: Path) -> tuple[str, list[dict], str]:
         steps.append({"name": "packages", "cmd": "python -m pip install -q " + packages})
     if spec.get("pip_packages"):
         steps.append({"name": "pip_packages", "cmd": pip(["-q", *spec["pip_packages"]])})
-    steps.append({"name": "install", "cmd": spec["install"]})
+    # the checkout is a shallow fetch with no tags, so setuptools_scm would call the project
+    # 0.1.dev1 and its own minversion checks (pytest's tox.ini) refuse to run; SWE-bench clones
+    # whole histories, so give scm the release the spec is for
+    steps.append({"name": "install", "cmd": f"export SETUPTOOLS_SCM_PRETEND_VERSION={version}.0\n" + spec["install"]})
     return spec["python"], steps, "django" if case["repo"] == "django/django" else "pytest"
 
 

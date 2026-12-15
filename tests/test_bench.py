@@ -149,6 +149,7 @@ class Pins(unittest.TestCase):
                 pins.swe_version = old
         self.assertEqual((py, runner), ("3.6", "django"))
         self.assertEqual([s["name"] for s in steps], ["requirements tests/requirements/py3.txt", "install"])
+        self.assertIn("SETUPTOOLS_SCM_PRETEND_VERSION=3.0.0", steps[-1]["cmd"])
 
     def test_every_bugsinpy_case_has_pins(self):
         for path in (Path(prove.BENCH) / "cases" / "bugsinpy").glob("*.json"):
