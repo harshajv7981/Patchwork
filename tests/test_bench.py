@@ -127,6 +127,24 @@ class Pins(unittest.TestCase):
         self.assertIn("a==1\nb==2", steps[0]["cmd"])
         self.assertEqual([s["cmd"] for s in steps[1:]], ["python -m pip install cython", "python setup.py build_ext"])
 
+    def test_prerelease_pin_falls_back_to_its_final_release(self):
+        import os
+        import stat
+        import subprocess
+        import pins
+        with tempfile.TemporaryDirectory() as d:
+            stub = Path(d) / "python"
+            stub.write_text('#!/bin/sh\nfor a in "$@"; do case "$a" in -r|*rc*|bad*) exit 1;; esac; done\n'
+                            'echo "$@" >> "$(dirname "$0")/log"\n')
+            stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+            (Path(d) / "req.txt").write_text("numpy==1.19.0rc2\nsix==1.15.0\nbad==1.0\n")
+            out = subprocess.run(["bash", "-c", pins.requirements(f"{d}/req.txt", "--no-deps")], capture_output=True,
+                                 text=True, env={**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}).stdout
+            installed = (Path(d) / "log").read_text().split()
+        self.assertIn("numpy==1.19.0", installed)
+        self.assertIn("six==1.15.0", installed)
+        self.assertIn("PW_SKIP bad==1.0", out)
+
     def test_bugsinpy_installs_the_project_when_setup_does_not(self):
         import pins
         case = {"set": "bugsinpy", "repo": "x/proj", "pins": {"python": "3.8", "requirements": [], "setup": []}}

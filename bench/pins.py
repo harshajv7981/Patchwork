@@ -117,9 +117,14 @@ def pip(args: list[str]) -> str:
 
 def requirements(path: str, flags: str = "") -> str:
     """Install a requirements file whole, or line by line when one line can't be installed (a
-    package that needs a system library, or a pin that left PyPI): the rest still goes in."""
+    package that needs a system library, or a pin that left PyPI): the rest still goes in. A
+    pre-release pin with no wheel for this Python (BugsInPy's numpy==1.19.0rc2) falls back to its
+    final release before it is skipped."""
+    final = "sed -E 's/(==[0-9]+(\\.[0-9]+)*)(rc|a|b|\\.dev)[0-9]+$/\\1/'"
     return (f"python -m pip install -q {flags} -r {path} || grep -Ev '^\\s*(#|-|$)' {path} | while read -r l; do "
-            f"python -m pip install -q {flags} \"$l\" || echo \"PW_SKIP $l\"; done")
+            f"python -m pip install -q {flags} \"$l\" || {{ f=$(echo \"$l\" | {final}); "
+            f"[ \"$f\" != \"$l\" ] && python -m pip install -q {flags} \"$f\" && echo \"PW_FINAL $f\"; }} "
+            f"|| echo \"PW_SKIP $l\"; done")
 
 
 def bugsinpy_steps(case: dict, checkout: Path) -> tuple[str, list[dict], str]:
