@@ -22,8 +22,8 @@ from patchwork.prove import minimize, oracle
 
 SUITE_TIMEOUT = 1800
 
-HAVE = "python -c 'import coverage, pytest_cov, pytest_timeout' && python -m {lint} --version >/dev/null && echo PW_HAVE"
-INSTALL = ('uv pip install -q coverage pytest-cov pytest-timeout {lint} '
+HAVE = "python -c 'import coverage, pytest_cov, pytest_timeout, hypothesis' && python -m {lint} --version >/dev/null && echo PW_HAVE"
+INSTALL = ('uv pip install -q coverage pytest-cov pytest-timeout hypothesis {lint} '
            '"pytest==$(python -c "import pytest; print(pytest.__version__)")"')
 
 COVER = r"""

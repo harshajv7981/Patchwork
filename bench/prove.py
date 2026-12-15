@@ -9,6 +9,9 @@ negative: the same bugs already fixed (-prefixed) or without their fix (-nofix);
 oracle: synthetic repos (bench/cases/oracle): a real bug that must be proven, a 1-in-3 flake that
 must be rejected, and import-error and fixture tests that must be classified `error`, in every
 one of the case's `trials`.
+bugsinpy, swt_lite: each benchmark bug's own test and fix, which should be proven. Not part of
+the Phase 3 gate (not in the default sets): the share proven is the env-and-oracle ceiling for the
+Phase 4 hunt gate, which can't find a bug whose repo it can't set up.
 
 Cases that share a repo and base commit share one env build (env.build with need_pass=False:
 the sampled file must collect and run, prior failures are allowed). No Claude is used unless
@@ -36,7 +39,7 @@ from patchwork import env
 from patchwork.env import sandbox
 from patchwork.prove import impact, minimize, oracle
 
-SETS = ("history", "negative", "oracle")
+SETS = ("history", "negative", "oracle", "bugsinpy", "swt_lite")
 
 
 def checkout_for(case: dict, root: Path) -> Path | None:
@@ -71,7 +74,7 @@ def test_side(case: dict) -> tuple[str, str]:
 
 
 def passed(case: dict, verdicts: list[str]) -> bool:
-    if case["set"] == "history":
+    if case["set"] in ("history", "bugsinpy", "swt_lite"):
         return verdicts == ["proven"]
     if case["set"] == "negative":
         return "proven" not in verdicts
@@ -79,32 +82,42 @@ def passed(case: dict, verdicts: list[str]) -> bool:
     return all(v == expect for v in verdicts) if expect in ("proven", "error") else "proven" not in verdicts
 
 
+def environment(first: dict, work: Path, propose) -> dict:
+    """Checkout, env build and tools image for a group of cases on one commit. On success
+    {repo, image, tools, variant, images (to remove), env_seconds, warm}; else {verdict, detail}."""
+    start = time.monotonic()
+    repo = checkout_for(first, work)
+    if repo is None:
+        return {"verdict": "clone_failed", "env_seconds": 0}
+    sample = next((f for f in first.get("test_files", []) if (repo / f).is_file()), None) \
+        or pick_test(repo, random.Random(0))
+    try:
+        build = env.build(first["repo"], repo, sample, propose=propose, step_timeout=600, need_pass=False)
+    except Exception as e:  # one repo's docker failure must not end the whole bench
+        build = {"ok": False, "reason": f"{type(e).__name__}: {e}"[:300]}
+    env_seconds = round(time.monotonic() - start)
+    if not build.get("ok"):
+        return {"verdict": "env_failed", "env_seconds": env_seconds, "detail": build.get("reason", "")}
+    image = sandbox.checkout_image(build["image"], repo)  # a warm cache hit holds another commit's source
+    tools = impact.tools(image, repo)
+    return {"repo": repo, "image": image, "tools": tools, "variant": build["verify"]["variant"],
+            "images": [image] + ([tools] if tools != image else []), "env_seconds": env_seconds,
+            "warm": build.get("warm")}
+
+
 def run_group(cases: list[dict], propose, trials: int | None) -> list[dict]:
-    first = cases[0]
     work = Path(tempfile.mkdtemp(prefix="pw-prove-"))
     results = []
     images: list[str] = []
     try:
-        start = time.monotonic()
-        repo = checkout_for(first, work)
-        if repo is None:
-            return [{"id": c["id"], "set": c["set"], "verdicts": ["clone_failed"], "ok": False} for c in cases]
-        sample = next((f for f in first.get("test_files", []) if (repo / f).is_file()), None) \
-            or pick_test(repo, random.Random(0))
-        try:
-            build = env.build(first["repo"], repo, sample, propose=propose, step_timeout=600, need_pass=False)
-        except Exception as e:  # one repo's docker failure must not end the whole bench
-            build = {"ok": False, "reason": f"{type(e).__name__}: {e}"[:300]}
-        env_seconds = round(time.monotonic() - start)
-        if not build.get("ok"):
-            return [{"id": c["id"], "set": c["set"], "verdicts": ["env_failed"], "ok": False, "env_seconds": env_seconds,
-                     "detail": build.get("reason", "")} for c in cases]
-        image = sandbox.checkout_image(build["image"], repo)  # a warm cache hit holds another commit's source
-        images.append(image)
-        variant = build["verify"]["variant"]
-        tools = impact.tools(image, repo)
-        if tools != image:
-            images.append(tools)
+        e = environment(cases[0], work, propose)
+        if "verdict" in e:
+            return [{"id": c["id"], "set": c["set"], "verdicts": [e["verdict"]], "ok": False,
+                     "env_seconds": e["env_seconds"], **({"detail": e["detail"]} if "detail" in e else {})}
+                    for c in cases]
+        repo, image, tools, variant, env_seconds = e["repo"], e["image"], e["tools"], e["variant"], e["env_seconds"]
+        images = e["images"]
+        build = {"warm": e["warm"]}
         for case in cases:
             n = (trials or case.get("trials", 1)) if case["set"] == "oracle" else 1
             reports = []
@@ -152,7 +165,7 @@ def summarize(results: list[dict]) -> dict:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--set", nargs="+", default=list(SETS), choices=SETS)
+    p.add_argument("--set", nargs="+", default=list(SETS[:3]), choices=SETS)
     p.add_argument("--only", nargs="*", default=[])
     p.add_argument("--trials", type=int, help="oracle set: trials per case (default: each case's own)")
     p.add_argument("--agent", action="store_true", help="env agent fallback via the Claude CLI")
