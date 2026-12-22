@@ -94,14 +94,16 @@ def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
                 "by_kind": {k: sum(c.kind == k for c in cands) for k in sorted({c.kind for c in cands})},
                 "errors": ctx.budget.get("errors", []), "static": ctx.budget.get("static", {})})
         samples = []
-        for c in cands[:REPRODUCE]:
+        # documented examples last: a scope can have more of them than there are places
+        for c in sorted(cands, key=lambda c: c.kind == "doctest")[:REPRODUCE]:
             rep = hunt.reproduce(ctx, c)
             s = {"case": case["id"], "kind": c.kind, "fp": c.fp, "target": c.target_qualname,
                  "verdict": rep["verdict"], "exc": c.evidence.get("exc"), "frame": c.evidence.get("frame"),
                  "security": bool(c.evidence.get("security")), "test": c.check_source,
                  "output": c.evidence.get("output", "")}
             if rep["verdict"] == "reproduced":
-                g = oracle.prove(e["image"], repo, rep["test_patch"], gold, variant=variant, tools_image=image)
+                # the tools image, as in reproduce(): a pbt candidate imports hypothesis
+                g = oracle.prove(image, repo, rep["test_patch"], gold, variant=variant, tools_image=image)
                 s["gold"] = g["verdict"]
                 if case["set"] == "swt_lite":
                     ov = oracle.overlay(repo, [rep["test_patch"], gold])
