@@ -5,7 +5,8 @@ fails is a candidate with the shrunk input Hypothesis found.
 Targets are ranked by fan-in (how often the repo calls the name), size (AST nodes) and how sparsely
 the tests mention it, with a bonus for a docstring, because a stated invariant is what a property
 checks. Every file gets the PROFILE prelude: 500 examples, no deadline, derandomized and no example
-database, so the oracle's 10 base runs see the same failure every time.
+database, so the oracle's 10 base runs see the same failure every time. One bug is reported per test:
+two at once come as Hypothesis's own MultipleFailures error, which the oracle rejects.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from patchwork.prove import oracle
 
 PROFILE = '''from hypothesis import HealthCheck, settings as _pw_settings
 _pw_settings.register_profile("pw", max_examples=500, deadline=None, derandomize=True, database=None,
-                              suppress_health_check=list(HealthCheck))
+                              suppress_health_check=list(HealthCheck), report_multiple_bugs=False)
 _pw_settings.load_profile("pw")
 '''
 CALL = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
