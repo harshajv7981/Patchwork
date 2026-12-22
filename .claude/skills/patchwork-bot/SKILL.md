@@ -287,8 +287,14 @@ repos and even if the fix is one line. It does not count toward the daily cap or
 `S add`.
 
 1. **Dedupe** (step 4) by searching issues **and** published advisories:
-   `gh api repos/<repo>/security-advisories` and the GitHub Advisory Database
-   (`gh api /advisories?affects=<package>`). Already known → `S drop`.
+   `gh api repos/<repo>/security-advisories`, the GitHub Advisory Database
+   (`gh api "/advisories?affects=<package>"`) and NVD by keyword:
+   `curl -fsS -m 40 -G https://services.nvd.nist.gov/rest/json/cves/2.0 --data-urlencode "keywordSearch=<product> <feature>"`.
+   NVD is not optional: a CVE with no package attached never shows up under `affects=`
+   (CVE-2026-89091 in ansible-core was missed that way). Every keyword must match, so use
+   one or two broad ones (`ansible-galaxy collection`), never the exploit details, and read
+   the descriptions. If NVD errors, retry once, then say "NVD not checked" in the `--note`.
+   Already known → `S drop`.
 2. **Prove** (step 5): the PoC is a regression test that fails on the untouched code by
    *demonstrating the impact* inside the sandbox (writes a file outside the temp root,
    runs a marker command, loads the pickle payload, reads the planted secret). Network is
@@ -336,6 +342,21 @@ at this again" and is only for false positives, duplicates and things already fi
 ### 8. Submit
 
 Run `S check <repo>` immediately before any write; if it refuses, stop.
+
+**Re-check the latest upstream code** right before the first write; hours can pass between
+the clone and this step, and the maintainer may have fixed the bug meanwhile (ppt-master#389
+duplicated a fix that landed 28 minutes earlier). In the checkout, run
+`git fetch --depth 50 origin HEAD`. If `FETCH_HEAD` is still the commit you cloned, go on.
+If it moved, export it (`git archive FETCH_HEAD | tar -xf - -C <new empty dir>`), put only the
+new test in it, and run the test there with `SANDBOX`:
+- It passes → fixed upstream: `S drop --reason "fixed upstream in <sha>"`, submit nothing.
+- It still fails as claimed → move the fix onto `FETCH_HEAD`, re-run step 5's after-fix
+  checks there, and submit that version. If the fix no longer applies cleanly, `S defer` it.
+- It can't run (setup or import error, or zero tests collected, which still exits 0) → that
+  proves nothing either way: `S defer` it.
+
+When upstream changed the same test file, add your test to their version of the file; never
+overwrite it with yours.
 
 Always save the fix first as `$PATCHWORK_BOT_HOME/patches/<repo-slug>-<short-title>.patch`
 (`git diff` including the new test).
