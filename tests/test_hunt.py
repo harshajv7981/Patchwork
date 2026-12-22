@@ -153,6 +153,14 @@ class Generators(unittest.TestCase):
         self.assertEqual(hdoctest.flags(checkout({})), "0")
         self.assertEqual(hdoctest.module_for("src/pkg/core.py", "pkg.core.f"), "pkg.core")
 
+    def test_doctest_drops_what_the_oracle_would_reject(self):
+        run = [{"pkg/core.py::pkg.core.f": {"outcome": "failure", "exc": "", "frame": "pkg/core.py:3", "text": ""}}]
+        for exc, n in (("NameError", 0), ("SyntaxError", 0), ("AssertionError", 1)):
+            alone = {"t::test_doctest": {"outcome": "failure", "exc": exc, "frame": "tests/test_pw_doctest.py:14"}}
+            with mock.patch.object(hdoctest.oracle, "pytest_runs", return_value=run), \
+                    mock.patch.object(hdoctest, "try_once", return_value=alone):
+                self.assertEqual(len(hdoctest.hunt(ctx(checkout({"pkg/core.py": ""})))), n, exc)
+
     def test_taint_rule(self):
         self.assertIsNone(static.taint_rule({}))
         rule = static.taint_rule({"sources": [{"function": "pkg.io.load", "param": "path"},

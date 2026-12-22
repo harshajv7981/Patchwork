@@ -104,8 +104,10 @@ def hunt(ctx: Context) -> list[Candidate]:
             name = path
         test = f"{ctx.test_dir}/test_pw_doctest.py" if ctx.test_dir else "test_pw_doctest.py"
         results = try_once(ctx, test, source)
-        bad = [x for x in results.values() if x["outcome"] == "failure"]
-        if not bad:  # the standalone doctest doesn't fail the same way (pytest's doctest_namespace, ...)
+        bad = [x for x in results.values() if x["outcome"] == "failure" and not oracle.wrong_reason(x, ())]
+        # ponytail: an example that needs names from the repo's doctest_namespace fixture (pandas' np and
+        # pd) fails here with a NameError and is dropped; keeping it means running that fixture too
+        if not bad:
             continue
         try:
             out.append(Candidate(fingerprint(ctx.repo, name.rsplit(".", 1)[0], name, bad[0].get("exc") or ""),
