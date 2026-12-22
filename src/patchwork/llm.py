@@ -33,7 +33,7 @@ import time
 from pathlib import Path
 
 from patchwork import events
-from patchwork.env.agent import UsageLimit  # one UsageLimit for every Claude call
+from patchwork.env.agent import CLAUDE, UsageLimit  # one command line and UsageLimit for every call
 
 PROMPTS = Path(__file__).resolve().parents[2] / "prompts"
 TIERS = {"large": ("PW_MODEL_LARGE", "claude-sonnet-5-5"), "mid": ("PW_MODEL_MID", "claude-sonnet-5-5"),
@@ -65,7 +65,7 @@ def render(name: str, **fields) -> tuple[str, str]:
 
 def _cli(prompt: str, m: str) -> dict:
     with tempfile.TemporaryDirectory() as cwd:  # no project CLAUDE.md or settings in reach
-        r = subprocess.run(["claude", "-p", "--model", m, "--tools", "", "--output-format", "json"],
+        r = subprocess.run([*CLAUDE, "--model", m],
                            input=prompt, capture_output=True, text=True, cwd=cwd, timeout=TIMEOUT)
     try:
         data = json.loads(r.stdout)

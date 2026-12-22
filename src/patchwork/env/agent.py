@@ -61,13 +61,18 @@ Latest test output (tail):
 """
 
 
+# No tools, MCP servers or operator settings: a stage gets its prompt and nothing else. On a machine
+# with MCP servers connected, their tool schemas alone added ~360k tokens to every call.
+CLAUDE = ["claude", "-p", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--output-format", "json"]
+
+
 class UsageLimit(RuntimeError):
     pass
 
 
 def propose_claude(prompt: str) -> str:
     with tempfile.TemporaryDirectory() as cwd:  # no project CLAUDE.md or settings in reach
-        r = subprocess.run(["claude", "-p", "--model", MODEL, "--tools", "", "--output-format", "json"],
+        r = subprocess.run([*CLAUDE, "--model", MODEL],
                            input=prompt, capture_output=True, text=True, cwd=cwd, timeout=300)
     text = r.stdout + r.stderr
     try:
