@@ -20,6 +20,7 @@ ponytail: no image cache; every group builds from scratch (pandas compiles for ~
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import sys
@@ -85,7 +86,9 @@ def applies(case: dict) -> bool:
 
 
 def base_image(python: str) -> str:
-    tag = f"pw-bench2:{python}"  # 2: pw-cc
+    # DOCKER_DEFAULT_PLATFORM=linux/amd64 on an ARM Mac: old pins (numpy 1.18) have no ARM wheels
+    arch = os.environ.get("DOCKER_DEFAULT_PLATFORM", "").rpartition("/")[2]
+    tag = f"pw-bench2:{python}" + (f"-{arch}" if arch else "")  # 2: pw-cc
     if sandbox.docker("image", "inspect", tag).returncode:
         r = sandbox.docker("build", "-q", "-t", tag, "-", input=BASE.format(py=python).encode(), timeout=1800)
         if r.returncode:

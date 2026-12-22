@@ -137,7 +137,9 @@ def checkout_image(base: str, checkout: Path) -> str:
     """`base` plus the checkout at /work, owned by the sandbox user, as a new image."""
     name = f"pw-c-{uuid.uuid4().hex[:12]}"
     try:
-        tar = subprocess.run(["tar", "-C", str(checkout), "-cf", "-", "."], capture_output=True, check=True).stdout
+        # COPYFILE_DISABLE: macOS tar otherwise adds a binary ._name file next to each one with xattrs
+        tar = subprocess.run(["tar", "-C", str(checkout), "-cf", "-", "."], capture_output=True, check=True,
+                             env={**os.environ, "COPYFILE_DISABLE": "1"}).stdout
         # untar inside the container: `docker cp` rejects repos whose symlinks point outside them
         r = docker("run", "-i", "--name", name, "--network", "none", "--user", USER, "--cap-drop", "ALL",
                    base, "tar", "-C", "/work", "--no-same-owner", "-xf", "-", input=tar)
