@@ -183,10 +183,20 @@ class Dedupe(unittest.TestCase):
         items = {"items": [{"html_url": "https://github.com/o/r/issues/7", "title": "parse fails", "body": "", "state": "open"}]}
         with mock.patch.object(dedupe, "gh", return_value=items) as gh:
             out = dedupe.check("o/r", self.cand, set(), llm=lambda *a, **k: '{"duplicate": 0}')
-        self.assertEqual(out, {"verdict": "duplicate", "match": "https://github.com/o/r/issues/7", "hits": 2})
+        self.assertEqual(out, {"verdict": "duplicate", "match": "https://github.com/o/r/issues/7", "hits": 1})
         self.assertIn("repo:o/r is:issue parse ValueError", gh.call_args_list[0].kwargs["q"])
         with mock.patch.object(dedupe, "gh", return_value=items):
             self.assertEqual(dedupe.check("o/r", self.cand, set(), llm=lambda *a, **k: "{}")["verdict"], "new")
+
+    def test_a_bug_without_a_function_name_is_still_searched(self):
+        cand = hunt.Candidate("fp2", "lens", "", "def test_x():\n    pass\n", {"exc": "AssertionError"})
+        with mock.patch.object(dedupe, "gh", return_value={"items": []}) as gh:
+            out = dedupe.check("o/r", cand, set(), llm=lambda *a, **k: '{"searches": ["repo:x/y enum quote"]}')
+            self.assertEqual(out["verdict"], "new")
+            self.assertEqual(gh.call_args_list[0].kwargs["q"], "repo:o/r is:issue repo x y enum quote")
+            gh.reset_mock()
+            self.assertEqual(dedupe.check("o/r", cand, set(), llm=lambda *a, **k: "sorry")["verdict"], "unsearched")
+        gh.assert_not_called()
 
     def test_bench_mode_never_searches(self):
         with mock.patch.object(dedupe, "gh") as gh:
