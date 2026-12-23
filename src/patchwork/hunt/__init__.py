@@ -193,8 +193,8 @@ def converse(ctx: Context, kind: str, prompt: str, prompt_hash: str, qualname: s
     path = test_path(ctx, f"{kind}_{tag}")
     history = ""
     for _ in range(ctx.budget["rounds"]):
-        reply = (ctx.llm or llm.call)(prompt + history, stage=f"hunt.{kind}", tier="large", fp=tag,
-                                      prompt_name=kind, prompt_hash=prompt_hash)
+        reply = llm.ask(ctx.llm, prompt + history, stage=f"hunt.{kind}", tier="large", fp=tag,
+                        prompt_name=kind, prompt_hash=prompt_hash)
         source = llm.block(reply)
         if source is None:
             if re.search(r"\bNO_BUG\b", reply):

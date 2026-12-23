@@ -14,7 +14,8 @@ laid over /work inside each test container, so one image serves every run.
    teardown) is rejected on first sight.
 4. Reason: the innermost traceback frame inside the repo must be package code raising any
    exception but an import or name error, or test code raising AssertionError (or pytest's
-   Failed, as in `pytest.raises` DID NOT RAISE). A declared exception type narrows that.
+   Failed, as in `pytest.raises` DID NOT RAISE), or test code compiling or running Python the
+   package generated, when that code is what broke. A declared exception type narrows that.
 5. Fix: may not touch test files; minimize.ddmin drops hunks the candidates don't need; then
    the candidates pass 3 of 3 with the minimal fix.
 6. impact.check: tests covering the changed lines fail no more after the fix than before.
@@ -152,13 +153,14 @@ def batches(targets: list[str]) -> list[list[str]]:
     """Split targets so no batch holds two test files with the same name: without __init__.py
     files pytest imports both as one module and stops at "import file mismatch" (a repo that
     vendors the same scripts and tests in three places)."""
-    out: list[tuple[set, list]] = []
+    out: list[tuple[dict, list]] = []
     for t in targets:
-        name = Path(t.split("::", 1)[0]).name
-        slot = next((b for b in out if name not in b[0]), None)
+        path = t.split("::", 1)[0]
+        name = Path(path).name
+        slot = next((b for b in out if b[0].get(name, path) == path), None)
         if slot is None:
-            out.append(slot := (set(), []))
-        slot[0].add(name)
+            out.append(slot := ({}, []))
+        slot[0][name] = path
         slot[1].append(t)
     return [b for _, b in out]
 
@@ -269,7 +271,8 @@ def outcome(tc: ET.Element) -> dict:
         return {"outcome": kind}
     text = (el.text or "") or el.get("message", "")
     exc, frame = parse_traceback(text)
-    return {"outcome": kind, "exc": exc, "frame": frame, "text": text[-1500:]}
+    return {"outcome": kind, "exc": exc, "frame": frame, "text": text[-1500:],
+            **({"generated": True} if generated(text) else {})}
 
 
 FRAME = re.compile(r'^  File "(.+?)", line (\d+), in (.+)$', re.M)
@@ -289,6 +292,15 @@ def parse_traceback(text: str) -> tuple[str | None, str | None]:
     return exc, (work[-1] if work else None)
 
 
+def generated(text: str) -> bool:
+    """True when what failed is source compiled at run time: a syntax error in it, or an exception
+    from its module level. `<string>` functions don't count: dataclasses and attrs write those,
+    and a test that calls one wrongly is the test's own mistake."""
+    frames = re.findall(r'^  File "(.+?)", line \d+(?:, in (.+))?$', text.rsplit("Traceback (most recent call last):", 1)[-1], re.M)
+    last = max((i for i, (path, _) in enumerate(frames) if path.startswith("/work/")), default=-1)
+    return any(re.match(r"<(?!frozen )", path) and where in ("", "<module>") for path, where in frames[last + 1:])
+
+
 def signature(r: dict) -> tuple:
     return r.get("outcome"), r.get("exc"), r.get("frame")
 
@@ -304,6 +316,9 @@ def wrong_reason(r: dict, exc_types: tuple[str, ...]) -> str | None:
         ok = exc in exc_types and (not in_test or exc in TEST_RAISES)
         return None if ok else f"{exc} at {frame}, expected {'/'.join(exc_types)}"
     if in_test:
+        # a missing import or name in exec'd code is as likely the test's namespace as the package's code
+        if r.get("generated") and exc not in NEVER - {"SyntaxError", "IndentationError"}:
+            return None
         return None if exc in TEST_RAISES else f"{exc} raised by the test itself at {frame}"
     return f"{exc} at {frame} (an import or name problem, not a bug)" if exc in NEVER else None
 

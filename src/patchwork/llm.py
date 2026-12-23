@@ -1,6 +1,8 @@
 """One gateway for every model call: routing, retries and the cost ledger.
 
   call(prompt, stage=..., tier="large"|"mid"|"small", fp="", prompt_name="") -> text
+  ask(fake or None, prompt, ...) -> text, "" when the call failed (every caller reads "" as a reply
+                                    it can't use, so one bad call never ends a run)
   render(name, **fields) -> (prompt text, prompt hash)      prompts live in prompts/<name>.md
   ledger() -> [LlmCall records]; costs(records) -> {calls, cost_usd, tokens_in, tokens_out}
 
@@ -13,7 +15,8 @@ and nothing else. The CLI reports an API-equivalent `total_cost_usd` per call; e
 an `LlmCall{model, tier, stage, fp, prompt, prompt_hash, tokens_in, tokens_out, cost_usd, seconds}`
 record in the in-memory ledger, and in the hash-chained event log at PW_LEDGER when that is set.
 
-Overload (429, 529, "overloaded") backs off with full jitter, base 2 s, cap 120 s, 6 tries. The
+Overload (429, 529, "overloaded") backs off with full jitter, base 2 s, cap 120 s, 6 tries. A call
+that runs past TIMEOUT gets one more try. The
 subscription's own limit ("hit your limit ... resets") raises UsageLimit at once, so a bench can
 stop and resume after the reset. At most LIMIT calls run at once (anyio's llm=4 in the plan).
 ponytail: one process-wide semaphore stands in for the per-model token bucket; the CLI exposes no
@@ -81,24 +84,38 @@ def call(prompt: str, *, stage: str, tier: str = "large", fp: str = "", prompt_n
     m, cli = model(tier), cli or _cli
     t0 = time.monotonic()
     data: dict = {}
+    slow = 0
     for attempt in range(TRIES):
+        late = False
         with _slots:
             try:
                 data = cli(prompt, m)
             except subprocess.TimeoutExpired:
                 data = {"is_error": True, "result": f"timed out after {TIMEOUT}s"}
+                late, slow = True, slow + 1
         text = str(data.get("result", ""))
         if not data.get("is_error"):
             break
         if SPENT.search(text):
             _record(m, tier, stage, fp, prompt_name, prompt_hash, data, t0, error="usage_limit")
             raise UsageLimit(text[-300:])
-        if not OVERLOAD.search(text) or attempt == TRIES - 1:
+        if not (slow < 2 if late else OVERLOAD.search(text)) or attempt == TRIES - 1:
             _record(m, tier, stage, fp, prompt_name, prompt_hash, data, t0, error=text[-200:])
             raise RuntimeError(text[-300:])
         time.sleep(random.uniform(0, min(CAP, BASE * 2 ** attempt)))
     _record(m, tier, stage, fp, prompt_name, prompt_hash, data, t0)
     return str(data.get("result", ""))
+
+
+def ask(fn, prompt: str, **kw) -> str:
+    """call() (or `fn`, a test's fake) for work that can go on without this reply: "" when it fails.
+    The ledger has the error. UsageLimit still stops the run."""
+    try:
+        return (fn or call)(prompt, **kw)
+    except UsageLimit:
+        raise
+    except RuntimeError:
+        return ""
 
 
 def _record(m, tier, stage, fp, prompt_name, prompt_hash, data, t0, error: str = "") -> None:

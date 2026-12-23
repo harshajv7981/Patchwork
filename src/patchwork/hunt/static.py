@@ -130,8 +130,8 @@ def mine(ctx: Context) -> dict:
     if not eps:
         return {}
     prompt, h = llm.render("hunt_iris", repo=ctx.repo, entry_points=eps)
-    spec = llm.json_reply((ctx.llm or llm.call)(prompt, stage="hunt.static.spec", tier="large", fp=ctx.repo,
-                                                prompt_name="hunt_iris", prompt_hash=h)) or {}
+    spec = llm.json_reply(llm.ask(ctx.llm, prompt, stage="hunt.static.spec", tier="large", fp=ctx.repo,
+                                  prompt_name="hunt_iris", prompt_hash=h)) or {}
     return spec if isinstance(spec, dict) else {}
 
 

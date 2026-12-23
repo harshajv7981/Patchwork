@@ -5,7 +5,8 @@ recipe is plain shell steps that env.build() runs inside the build sandbox, in t
 
   1. apt packages named in the CI workflows (`apt-get install ...` lines)
   2. the project: `uv sync` when there is a uv.lock, else an editable install with the test
-     extras (`[project.optional-dependencies]` keys like test/dev), stepping down to plain `-e .`
+     extras (`[project.optional-dependencies]` keys like test/dev, and any extra holding a package
+     the tests import), stepping down to plain `-e .`
   3. PEP 735 dependency groups like test/dev, then requirements*.txt files, tox `deps`,
      poetry dev groups, and the `pip install` lines of the CI workflows
   4. pytest itself, plus the plugins the repo's pytest config or tests plainly use
@@ -210,6 +211,18 @@ def poetry_dev(pyproject: dict) -> list[str]:
     return [n for n in deps if n.lower() != "python"][:30]
 
 
+def imported_extras(root: Path, optional: dict) -> list[str]:
+    """Extras that install something the project's tests import (also inside a code string: a
+    generator's tests exec what it wrote). Without them those test files don't even load."""
+    text = "\n".join(_text(p) for d in ("tests", "test") for p in sorted((root / d).rglob("*.py")))
+    mods = set(re.findall(r"^\s*(?:from|import)\s+([A-Za-z_]\w*)", text, re.M))
+    dists = {re.sub(r"[-_.]+", "-", DIST.get(m, m)).lower() for m in mods}
+
+    def name(req: str) -> str:
+        return re.sub(r"[-_.]+", "-", re.split(r"[\s\[<>=!~;@(]", str(req).strip(), maxsplit=1)[0]).lower()
+    return [k for k, reqs in optional.items() if any(name(r) in dists for r in reqs)]
+
+
 def project_dir(checkout: Path, test_file: str | None) -> str:
     """The nearest directory above the test file, below the root, that is its own project."""
     if not test_file:
@@ -228,11 +241,13 @@ def project_steps(root: Path, prefix: str = "") -> list[Step]:
     pyproject = _toml(root / "pyproject.toml")
     project = pyproject.get("project", {})
     workspace = "workspace" in pyproject.get("tool", {}).get("uv", {})
-    extras = [k for k in project.get("optional-dependencies", {}) if TEST_KEYS.match(k)]
+    optional = project.get("optional-dependencies", {})
+    extras = [k for k in optional if TEST_KEYS.match(k)]
+    wanted = extras + [k for k in imported_extras(root, optional) if k not in extras]
     groups = [k for k in pyproject.get("dependency-groups", {}) if TEST_KEYS.match(k)]
     installable = bool(project) or "build-system" in pyproject or any(
         (root / f).is_file() for f in ("setup.py", "setup.cfg"))
-    editable = ([f"uv pip install -e '.[{','.join(extras)}]'"] if extras else []) \
+    editable = [f"uv pip install -e '.[{','.join(e)}]'" for e in ([wanted, extras] if wanted != extras else [extras]) if e] \
         + (["uv pip install -e .", "uv pip install .",
             # last resort (an unresolvable or platform-only dependency): the project alone, so its
             # own modules import; fixups then add what the sampled test actually needs
