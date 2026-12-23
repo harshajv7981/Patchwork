@@ -3,16 +3,19 @@
 Three checks, cheapest first:
 1. the fingerprint (hunt.fingerprint: repo, module, qualname, exception type, input shape) is in
    the set this pipeline has already seen;
-2. a GitHub search, open and closed, for `repo:X is:issue|is:pr <function> <exception>`, plus
-   the repo's published security advisories for a security candidate;
-3. the small model judges the top 5 hits against the candidate.
+2. GitHub searches, open and closed, for `repo:X is:issue|is:pr <function> <exception>` and for
+   up to three phrases the small model writes from the test, plus the repo's published security
+   advisories for a security candidate;
+3. the small model judges the top 5 hits of each search against the candidate.
 
-`check` returns {"verdict": "new" | "seen" | "duplicate", "match": url or fp, "hits": n}.
+`check` returns {"verdict": "new" | "seen" | "duplicate" | "unsearched", "match": url or fp, "hits": n}.
+"unsearched" means there was nothing to search for, so the candidate may be known: don't submit it.
 Pass search=False for benchmarks: their bugs are historic and every one has an issue.
 """
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 
 from patchwork.hunt import Candidate
@@ -28,25 +31,38 @@ def gh(path: str, **params) -> list | dict:
     return json.loads(r.stdout or "null")
 
 
-def hits(repo: str, cand: Candidate) -> list[dict]:
-    """Up to TOP issues, PRs and advisories that might be this bug."""
+def searches(cand: Candidate, llm=None) -> list[str]:
+    """The function and exception when the bug has them (a test that fails at its own assert names no
+    function), then the model's phrases, as plain words so they can't carry search qualifiers."""
+    from patchwork import llm as gateway
     func = cand.target_qualname.rsplit(".", 1)[-1]
     exc = (cand.evidence.get("exc") or "").rsplit(".", 1)[-1]
-    terms = " ".join(t for t in (func, exc if exc not in ("", "AssertionError") else "") if t)
-    if not terms:
-        return []  # nothing specific to search on; the judge would see noise
-    found = []
-    for kind in ("issue", "pr"):
-        items = gh("search/issues", q=f"repo:{repo} is:{kind} {terms}", per_page=TOP).get("items", [])
-        found += [{"url": i["html_url"], "title": i["title"], "body": (i.get("body") or "")[:1500],
-                   "state": i["state"]} for i in items]
+    named = [f"{func} {exc}" if exc not in ("", "AssertionError") else func] if func else []
+    prompt, h = gateway.render("dedupe_search", target=cand.target_qualname or "(unknown)",
+                               exc=cand.evidence.get("exc", ""), test=cand.check_source[-4000:],
+                               output=cand.evidence.get("output", "")[-2000:])
+    reply = gateway.json_reply((llm or gateway.call)(prompt, stage="dedupe", tier="small", fp=cand.fp,
+                                                     prompt_name="dedupe_search", prompt_hash=h)) or {}
+    phrases = reply.get("searches")
+    phrases = [" ".join(re.findall(r"\w+", str(p).lower())) for p in phrases[:3]] if isinstance(phrases, list) else []
+    return list(dict.fromkeys(q for q in named + phrases if q))
+
+
+def hits(repo: str, cand: Candidate, terms: list[str]) -> list[dict]:
+    """Issues, PRs and advisories that might be this bug, up to TOP of each kind per search."""
+    found = {}
+    for q in terms:
+        for kind in ("issue", "pr"):
+            for i in gh("search/issues", q=f"repo:{repo} is:{kind} {q}", per_page=TOP).get("items", []):
+                found.setdefault(i["html_url"], {"url": i["html_url"], "title": i["title"],
+                                                 "body": (i.get("body") or "")[:1500], "state": i["state"]})
     if cand.evidence.get("security"):
         # ponytail: the repo's own published advisories only; the global database needs the
         # package name, which the env layer knows but the candidate doesn't.
         for a in gh(f"repos/{repo}/security-advisories", state="published", per_page=TOP) or []:
-            found.append({"url": a["html_url"], "title": a["summary"],
-                          "body": (a.get("description") or "")[:1500], "state": "advisory"})
-    return found[:TOP * 2]
+            found[a["html_url"]] = {"url": a["html_url"], "title": a["summary"],
+                                    "body": (a.get("description") or "")[:1500], "state": "advisory"}
+    return list(found.values())
 
 
 def judge(cand: Candidate, found: list[dict], llm=None) -> str | None:
@@ -64,6 +80,11 @@ def judge(cand: Candidate, found: list[dict], llm=None) -> str | None:
 def check(repo: str, cand: Candidate, seen: set[str], *, search: bool = True, llm=None) -> dict:
     if cand.fp in seen:
         return {"verdict": "seen", "match": cand.fp, "hits": 0}
-    found = hits(repo, cand) if search else []
+    if not search:
+        return {"verdict": "new", "match": None, "hits": 0}
+    terms = searches(cand, llm)
+    if not terms:
+        return {"verdict": "unsearched", "match": None, "hits": 0}
+    found = hits(repo, cand, terms)
     url = judge(cand, found, llm) if found else None
     return {"verdict": "duplicate" if url else "new", "match": url, "hits": len(found)}
