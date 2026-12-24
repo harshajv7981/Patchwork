@@ -1,6 +1,6 @@
 """The Phase 4a bench: the hunters on BugsInPy and SWT-bench Lite.
 
-  hunt.py [--set bugsinpy swt_lite] [--only CASE_ID ...] [--shard i/n] [--budget targets=2 ...]
+  hunt.py [--set bugsinpy swt_lite] [--only CASE_ID ...] [--shard i/n] [--budget targets=6 ...]
   hunt.py --merge bench/results/hunt-*.json
 
 bugsinpy  doctest, pbt, static and lens hunt in the non-test files the gold fix touches: the
@@ -47,7 +47,7 @@ from patchwork.prove import minimize, oracle
 SETS = ("bugsinpy", "swt_lite")
 GENERATORS = {"bugsinpy": [doctest, pbt, static, llm_lens], "swt_lite": [llm_lens]}
 SWT = "https://datasets-server.huggingface.co/rows?dataset=eth-sri/SWT-bench_Lite_bm25_27k_zsb&config=default&split=test"
-REPRODUCE = 6  # candidates per case that go to the oracle; the rest are counted, not proven
+REPRODUCE = 12  # candidates per case that go to the oracle; the rest are counted, not proven
 
 
 def issues() -> dict[str, str]:
@@ -73,6 +73,17 @@ def test_dir(case: dict, repo: Path) -> str:
     return next((d for d in ("tests", "test", "testing") if (repo / d).is_dir()), "")
 
 
+def in_turn(cands: list[hunt.Candidate]) -> list[hunt.Candidate]:
+    """Each generator's first candidate, then each one's second and so on, so that one with many can't
+    take every place. Documented examples come last: a scope can have more of them than there are places."""
+    nth: dict[str, int] = {}
+    order = []
+    for c in cands:
+        nth[c.kind] = nth.get(c.kind, -1) + 1
+        order.append((c.kind == "doctest", nth[c.kind]))
+    return [cands[i] for i in sorted(range(len(cands)), key=order.__getitem__)]
+
+
 def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
     work = Path(tempfile.mkdtemp(prefix="pw-hunt-"))
     images: list[str] = []
@@ -95,8 +106,7 @@ def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
                 "by_kind": {k: sum(c.kind == k for c in cands) for k in sorted({c.kind for c in cands})},
                 "errors": ctx.budget.get("errors", []), "static": ctx.budget.get("static", {})})
         samples, fixes = [], {}  # fixes: fp -> patch of each proven and passed finding
-        # documented examples last: a scope can have more of them than there are places
-        for c in sorted(cands, key=lambda c: c.kind == "doctest")[:REPRODUCE]:
+        for c in in_turn(cands)[:REPRODUCE]:
             rep = hunt.reproduce(ctx, c)
             s = {"case": case["id"], "kind": c.kind, "fp": c.fp, "target": c.target_qualname,
                  "verdict": rep["verdict"], "exc": c.evidence.get("exc"), "frame": c.evidence.get("frame"),
@@ -225,7 +235,7 @@ def main() -> int:
         print(json.dumps(summarize([c for d in data for c in d["cases"]],
                                    [x for d in data for x in d["summary"].get("left", [])]), indent=2))
         return 0
-    budget = {"targets": 2, "rounds": 2, "alarms": 3} | {k: int(v) for k, v in (b.split("=") for b in args.budget)}
+    budget = {"targets": 6, "rounds": 2, "alarms": 3} | {k: int(v) for k, v in (b.split("=") for b in args.budget)}
     cases = [json.loads(f.read_text()) | {"set": s} for s in args.set
              for f in sorted((BENCH / "cases" / s).glob("*.json"))]
     cases = [c for c in cases if not args.only or c["id"] in args.only]

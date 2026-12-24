@@ -64,7 +64,7 @@ class Context:
     test_dir: str
     issue: str = ""
     llm: Callable | None = None  # llm.call, or a fake in tests
-    budget: dict = field(default_factory=lambda: {"targets": 4, "rounds": 2, "alarms": 8})
+    budget: dict = field(default_factory=lambda: {"targets": 6, "rounds": 2, "alarms": 8})
 
 
 def tests_in(tree: ast.Module) -> list[str]:

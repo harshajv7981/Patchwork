@@ -1,8 +1,10 @@
+import importlib.util
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
 from build_history import negatives, split_diff  # noqa: E402
@@ -177,6 +179,14 @@ class Pins(unittest.TestCase):
             _, steps, _ = pins.bugsinpy_steps(case, Path(d))
         self.assertEqual([s["name"] for s in steps], ["system libs", "mplsetup.cfg", "build deps", "project"])
         self.assertTrue(steps[0]["root"])
+
+    def test_no_generator_takes_every_place(self):
+        spec = importlib.util.spec_from_file_location("bench_hunt", Path(prove.BENCH) / "hunt.py")
+        bench_hunt = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bench_hunt)
+        cands = [SimpleNamespace(kind=k) for k in ["doctest"] * 2 + ["pbt"] * 3 + ["lens"] * 2]
+        self.assertEqual([c.kind for c in bench_hunt.in_turn(cands)],
+                         ["pbt", "lens", "pbt", "lens", "pbt", "doctest", "doctest"])
 
     def test_every_bugsinpy_case_has_pins(self):
         for path in (Path(prove.BENCH) / "cases" / "bugsinpy").glob("*.json"):

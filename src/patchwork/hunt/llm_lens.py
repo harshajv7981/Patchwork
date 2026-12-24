@@ -22,21 +22,40 @@ RUNNER_NOTE = {"django": (
     "This project's tests run with Django's own runner (tests/runtests.py), not pytest: write the test "
     "as a class whose name starts with `Test`, subclassing `django.test.SimpleTestCase` (or `TestCase` "
     "when it needs the database), with `self.assert...` checks, and use `tempfile` in place of `tmp_path`.\n\n")}
+# where a file may be cut: a top-level or class-level definition, its decorators included
+UNIT = re.compile(r"(?m)^(?: {4}|\t)?(?:@.*\n[ \t]*)*(?:async def|def|class)\b")
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
 
 
-def batches(checkout: Path, files: list[str], limit: int = BATCH, most: int = 2) -> list[str]:
+def chunks(text: str, limit: int) -> list[str]:
+    """`text` in pieces of about `limit` characters, cut between definitions where there is one. A later
+    piece opens with a comment naming its first line and the class it continues."""
+    starts, out, a, head = [m.start() for m in UNIT.finditer(text)], [], 0, ""
+    while len(text) - a > limit:
+        b = max((s for s in starts if a < s <= a + limit), default=0) or text.rfind("\n", a, a + limit) + 1 or a + limit
+        out.append(head + text[a:b])
+        a = b
+        head = f"# ... continued from line {text.count(chr(10), 0, a) + 1}"
+        if text[a].isspace() and (cls := re.findall(r"(?m)^class .*", text[:a])):
+            head += f", in `{cls[-1]}`"
+        head += "\n"
+    return out + [head + text[a:]]
+
+
+def batches(checkout: Path, files: list[str], limit: int = BATCH, most: int = 8) -> list[str]:
     out, cur = [], ""
     for rel in files:
         try:
             text = (checkout / rel).read_text(errors="replace")
         except OSError:
             continue
-        piece = f'<file path="{rel}">\n{text[:limit]}\n</file>\n'
-        if cur and len(cur) + len(piece) > limit:
-            out.append(cur)
-            cur = ""
-        cur += piece
+        for part in chunks(text, limit):
+            piece = f'<file path="{rel}">\n{part}\n</file>\n'
+            if cur and len(cur) + len(piece) > limit:
+                out.append(cur)
+                cur = ""
+            cur += piece
+    # shortcut: source past `most` batches is not read, raise it when a scope holds over ~480k characters
     return (out + [cur] if cur else out)[:most]
 
 
