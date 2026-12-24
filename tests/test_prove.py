@@ -1,12 +1,15 @@
 """Proof oracle logic that needs no Docker: diff splitting, ddmin, linter detection, JUnit and
 traceback parsing, the wrong-reason rule and patch overlays. The oracle itself, in its sandbox,
 is checked by `bench/prove.py` (the oracle set holds a real bug, a flake and error cases)."""
+import base64
+import gzip
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from patchwork.prove import minimize, oracle
+from patchwork.prove import impact, minimize, oracle
 
 BENCH = Path(__file__).resolve().parent.parent / "bench" / "cases" / "oracle"
 
@@ -141,6 +144,77 @@ class Batches(unittest.TestCase):
     def test_same_file_name_in_separate_runs(self):
         self.assertEqual(oracle.batches(["a/tests/test_x.py", "b/tests/test_x.py::T::t", "a/test_y.py"]),
                          [["a/tests/test_x.py", "a/test_y.py"], ["b/tests/test_x.py::T::t"]])
+
+
+    def test_tests_of_one_file_share_a_run(self):
+        ids = ["tests/test_x.py::a", "tests/test_x.py::b", "tests/test_y.py::c"]
+        self.assertEqual(oracle.batches(ids), [ids])
+
+
+class Generated(unittest.TestCase):
+    """A package that writes Python which doesn't parse or run: the exception surfaces in the test."""
+    TB = 'Traceback (most recent call last):\n  File "/work/tests/test_a.py", line 9, in test_a\n    exec(code, {})\n'
+
+    def reason(self, tail):
+        exc, frame = oracle.parse_traceback(self.TB + tail)
+        return oracle.wrong_reason({"exc": exc, "frame": frame, "generated": oracle.generated(self.TB + tail)}, ())
+
+    def test_broken_generated_code_is_a_reason(self):
+        self.assertIsNone(self.reason('  File "<generated>", line 11\n    class User-accountStatus(str):\n'
+                                      "              ^\nSyntaxError: invalid syntax\n"))
+        self.assertIsNone(self.reason('  File "<string>", line 30, in <module>\n  File "/venv/lib/sa/orm.py", line 5, in f\n'
+                                      "    len(x)\nTypeError: object has no len()\n"))
+
+    def test_the_tests_own_mistakes_still_are_not(self):
+        for tail in ("TypeError: bad call\n",
+                     '  File "<string>", line 4, in __init__\nTypeError: bad argument\n',  # a dataclass
+                     '  File "<string>", line 1, in <module>\nModuleNotFoundError: No module named \'x\'\n',
+                     '  File "<string>", line 1, in <module>\nNameError: name \'x\' is not defined\n',
+                     '  File "<frozen importlib._bootstrap>", line 1, in <module>\nValueError: x\n'):
+            self.assertIsNotNone(self.reason(tail), tail)
+
+    def test_a_broken_test_file_is_not(self):
+        text = 'Traceback (most recent call last):\n  File "/work/tests/test_a.py", line 3\n    def (\nSyntaxError: x\n'
+        self.assertFalse(oracle.generated(text))
+
+
+class Impact(unittest.TestCase):
+    PATCH = "diff --git a/tests/test_new.py b/tests/test_new.py\nnew file mode 100644\n--- /dev/null\n+++ b/tests/test_new.py\n@@ -0,0 +1,1 @@\n+x = 1\n"
+
+    def check(self, suite_out, results):
+        """impact.check twice on one image, with the sandbox faked. Returns (last report, scripts run)."""
+        impact._suite.clear()
+        scripts, runs = [], iter(results * 2)
+
+        def script(image, s, files, ids=(), args=(), timeout=0):
+            scripts.append("suite" if s == impact.SUITE else "query")
+            return 0, suite_out if s == impact.SUITE else 'PW_IMPACT ["tests/test_old.py::test_a"]\n'
+        with mock.patch.object(oracle, "exec_script", script), \
+                mock.patch.object(oracle, "pytest_runs", side_effect=lambda *a, **k: [next(runs)]) as ran:
+            for _ in range(2):
+                rep = impact.check("img", checkout(REAL["files"]), self.PATCH, REAL["fix_patch"])
+        return rep, scripts, ran
+
+    def test_the_suite_runs_once_per_image(self):
+        db = base64.b64encode(gzip.compress(b"db")).decode()
+        rep, scripts, ran = self.check(f"PW_RC=0\n..\nPW_DB {db}\n", [{f"tests/test_{n}.py::t": {"outcome": "passed"} for n in ("new", "old")}])
+        self.assertEqual(scripts, ["suite", "query", "query"])
+        self.assertEqual((rep["ok"], rep["mode"], rep["impacted"]), (True, "coverage", 2))
+        self.assertEqual(ran.call_count, 2)  # nothing failed with the fix, so no run without it
+
+    def test_only_new_failures_break(self):
+        t = "tests/test_new.py::t"
+        bad, good = {t: {"outcome": "failure"}}, {t: {"outcome": "passed"}}
+        self.assertTrue(self.check("", [bad, bad])[0]["ok"])
+        rep, scripts, _ = self.check("", [bad, good])
+        self.assertEqual((rep["ok"], rep["broken"], rep["mode"]), (False, [t], "test files (suite not measured)"))
+        self.assertEqual(scripts, ["suite"])  # an unmeasurable suite isn't tried again either
+
+
+    def test_a_test_id_that_is_gone_does_not_hide_its_file(self):
+        rep, _, ran = self.check("", [{}, {"tests/test_new.py::t": {"outcome": "failure"}}, {}, {}])
+        self.assertFalse(rep["ok"])
+        self.assertEqual(ran.call_args_list[1].args[2], ["tests/test_new.py"])  # the whole file, not the ids
 
 
 class Overlay(unittest.TestCase):

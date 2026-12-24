@@ -1,5 +1,6 @@
 """Hunt, dedupe and gateway logic that needs no Docker or model: fake models, a fake sandbox.
 The hunters against a real sandbox and model are checked by `bench/hunt.py`."""
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -57,6 +58,16 @@ class Gateway(unittest.TestCase):
             llm.call("p", stage="s", cli=lambda p, m: {"is_error": True, "result": "Claude usage limit reached"})
         with self.assertRaises(RuntimeError):
             llm.call("p", stage="s", cli=lambda p, m: {"is_error": True, "result": "bad request"})
+
+    def test_a_timed_out_call_gets_one_more_try(self):
+        slow = subprocess.TimeoutExpired("claude", 600)
+        with mock.patch.object(llm.time, "sleep"):
+            cli = mock.Mock(side_effect=[slow, {"result": "hi"}])
+            self.assertEqual(llm.call("p", stage="s", cli=cli), "hi")
+            cli = mock.Mock(side_effect=[slow] * 3)
+            with self.assertRaises(RuntimeError):
+                llm.call("p", stage="s", cli=cli)
+        self.assertEqual(cli.call_count, 2)
 
 
 class Candidates(unittest.TestCase):
@@ -197,6 +208,10 @@ class Dedupe(unittest.TestCase):
             gh.reset_mock()
             self.assertEqual(dedupe.check("o/r", cand, set(), llm=lambda *a, **k: "sorry")["verdict"], "unsearched")
         gh.assert_not_called()
+
+    def test_a_failed_search_is_never_new(self):
+        with mock.patch.object(dedupe, "gh", side_effect=RuntimeError("rate limited")):
+            self.assertEqual(dedupe.check("o/r", self.cand, set(), llm=lambda *a, **k: "{}")["verdict"], "unsearched")
 
     def test_bench_mode_never_searches(self):
         with mock.patch.object(dedupe, "gh") as gh:

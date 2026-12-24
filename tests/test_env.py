@@ -36,6 +36,15 @@ class Recipe(unittest.TestCase):
         self.assertEqual(r.steps[4].alternatives, ["uv pip install tox"])  # ${{ }} line skipped
         self.assertIn("pytest-asyncio", r.steps[-1].alternatives[0])
 
+    def test_extras_the_tests_import_are_installed(self):
+        r = recipe.resolve(checkout({
+            "pyproject.toml": '[project]\nname="x"\n[project.optional-dependencies]\ntest=["pytest"]\n'
+                              'geo=["GeoAlchemy2 >= 0.17"]\nmodels=["sqlmodel[x]>=0.0.22"]\ndocs=["sphinx"]\n',
+            "tests/test_a.py": "from geoalchemy2 import Geometry\n",
+            "tests/gen/test_b.py": 'WANT = """\n    from sqlmodel import Field\n"""\n'}))  # exec'd by the test
+        self.assertEqual(r.steps[0].alternatives[:3], ["uv pip install -e '.[test,geo,models]'",
+                                                       "uv pip install -e '.[test]'", "uv pip install -e ."])
+
     def test_uv_lock_and_pin(self):
         r = recipe.resolve(checkout({"pyproject.toml": '[project]\nname="x"\n', "uv.lock": "", ".python-version": "3.11.4\n"}))
         self.assertEqual(r.python, "3.11")

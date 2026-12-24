@@ -1,6 +1,7 @@
 """Fix a reproduced candidate. Architecture §4.2 `fix.py`.
 
   fix(ctx, cand, test_patch, notes="") -> {verdict, fix_patch, report, rounds, tried}
+  same_bug(ctx, test_patch, test_path, fixes) -> fp of the finding whose fix already covers this one
 
 Localize from the failing frame and the target, ask the model for PATCHES candidate fixes in
 parallel (search/replace edits, never test code), keep the ones that turn the test green in one
@@ -83,6 +84,12 @@ def green(ctx: Context, test_patch: str, fix_patch: str, test: str) -> bool:
     return bool(runs and runs[0]) and all(r["outcome"] == "passed" for r in runs[0].values())
 
 
+def same_bug(ctx: Context, test_patch: str, test_path: str, fixes: dict[str, str]) -> str | None:
+    """Two tests can show one bug under different names. `fixes` maps the findings already fixed to
+    their patches; the first patch that also turns this test green makes it the same bug."""
+    return next((fp for fp, patch in fixes.items() if green(ctx, test_patch, patch, test_path)), None)
+
+
 def fix(ctx: Context, cand: Candidate, test_patch: str, test_path: str, notes: str = "") -> dict:
     from patchwork import llm
     files = localize(ctx, cand)
@@ -94,8 +101,8 @@ def fix(ctx: Context, cand: Candidate, test_patch: str, test_path: str, notes: s
     best = None
     for rnd in range(1, ROUNDS + 1):
         def ask(i: int) -> str:
-            return (ctx.llm or llm.call)(prompt + history, stage="fix", tier="large", fp=cand.fp,
-                                         prompt_name="fix", prompt_hash=h)
+            return llm.ask(ctx.llm, prompt + history, stage="fix", tier="large", fp=cand.fp,
+                           prompt_name="fix", prompt_hash=h)
         with ThreadPoolExecutor(PATCHES) as pool:
             replies = list(pool.map(ask, range(PATCHES)))
         why = []

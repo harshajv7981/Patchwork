@@ -9,7 +9,8 @@ Three checks, cheapest first:
 3. the small model judges the top 5 hits of each search against the candidate.
 
 `check` returns {"verdict": "new" | "seen" | "duplicate" | "unsearched", "match": url or fp, "hits": n}.
-"unsearched" means there was nothing to search for, so the candidate may be known: don't submit it.
+"unsearched" means there was nothing to search for, or a search or model call failed, so the
+candidate may be known: don't submit it.
 Pass search=False for benchmarks: their bugs are historic and every one has an issue.
 """
 from __future__ import annotations
@@ -18,6 +19,7 @@ import json
 import re
 import subprocess
 
+from patchwork.env.agent import UsageLimit
 from patchwork.hunt import Candidate
 
 TOP = 5
@@ -82,9 +84,14 @@ def check(repo: str, cand: Candidate, seen: set[str], *, search: bool = True, ll
         return {"verdict": "seen", "match": cand.fp, "hits": 0}
     if not search:
         return {"verdict": "new", "match": None, "hits": 0}
-    terms = searches(cand, llm)
-    if not terms:
-        return {"verdict": "unsearched", "match": None, "hits": 0}
-    found = hits(repo, cand, terms)
-    url = judge(cand, found, llm) if found else None
+    try:
+        terms = searches(cand, llm)
+        if not terms:
+            return {"verdict": "unsearched", "match": None, "hits": 0}
+        found = hits(repo, cand, terms)
+        url = judge(cand, found, llm) if found else None
+    except UsageLimit:
+        raise
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        return {"verdict": "unsearched", "match": None, "hits": 0, "detail": str(e)[:300]}
     return {"verdict": "duplicate" if url else "new", "match": url, "hits": len(found)}

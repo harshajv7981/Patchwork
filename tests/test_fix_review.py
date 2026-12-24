@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 from patchwork import fix, hunt, review
+from patchwork.env.agent import UsageLimit
 
 SRC = "def mean(xs):\n    return sum(xs) / (len(xs) - 1)\n"
 GOOD = "<<<<<<< SEARCH calc/stats.py\n    return sum(xs) / (len(xs) - 1)\n=======\n    return sum(xs) / len(xs)\n>>>>>>> REPLACE\n"
@@ -62,6 +63,30 @@ class Fixing(unittest.TestCase):
         self.assertEqual(out["verdict"], "unfixed")
         self.assertEqual(len(prompts), fix.PATCHES * fix.ROUNDS)
         self.assertIn("the test still fails", prompts[-1])
+
+
+    def test_a_failed_call_costs_one_reply(self):
+        root, cand, ctx = setup()
+        replies = iter([RuntimeError("timed out after 600s"), GOOD, GOOD])
+
+        def reply(*a, **k):
+            r = next(replies)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        ctx.llm = reply
+        with mock.patch.object(fix, "green", return_value=True), \
+                mock.patch.object(fix.oracle, "prove", return_value={"verdict": "proven", "fix": fix.to_patch(root, GOOD)}):
+            self.assertEqual(fix.fix(ctx, cand, "TP", "tests/test_pw.py")["verdict"], "fixed")
+        ctx.llm = mock.Mock(side_effect=UsageLimit("resets 5pm"))
+        with self.assertRaises(UsageLimit):  # the spent window still stops the run
+            fix.fix(ctx, cand, "TP", "tests/test_pw.py")
+
+    def test_same_bug(self):
+        _, _, ctx = setup()
+        with mock.patch.object(fix, "green", side_effect=lambda c, t, patch, p: patch == "B"):
+            self.assertEqual(fix.same_bug(ctx, "TP", "t.py", {"fp1": "A", "fp2": "B"}), "fp2")
+            self.assertIsNone(fix.same_bug(ctx, "TP", "t.py", {"fp1": "A"}))
 
 
 class Review(unittest.TestCase):

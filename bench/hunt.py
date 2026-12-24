@@ -12,7 +12,8 @@ swt_lite  the issue generator writes a test from the issue text. f2p: it failed 
 
 With --stage fix (the default), each reproduced candidate also goes through fix.py and review.py.
 A *proven and passed* finding has its own proven fix and both judges' PASS; a bugsinpy case
-counts end to end when one of those is also proven by the gold fix. The 4a numbers (--stage hunt)
+counts end to end when one of those is also proven by the gold fix. A candidate an earlier passed
+fix already covers is the same bug (`same_as`) and isn't fixed or counted again. The 4a numbers (--stage hunt)
 stop at reproduction.
 
 Every model call is in the cost ledger (src/patchwork/llm.py). Dedupe is local only: these bugs are
@@ -93,7 +94,7 @@ def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
         res.update({"verdict": "hunted", "scope": scope, "candidates": len(cands),
                 "by_kind": {k: sum(c.kind == k for c in cands) for k in sorted({c.kind for c in cands})},
                 "errors": ctx.budget.get("errors", []), "static": ctx.budget.get("static", {})})
-        samples = []
+        samples, fixes = [], {}  # fixes: fp -> patch of each proven and passed finding
         # documented examples last: a scope can have more of them than there are places
         for c in sorted(cands, key=lambda c: c.kind == "doctest")[:REPRODUCE]:
             rep = hunt.reproduce(ctx, c)
@@ -109,18 +110,23 @@ def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
                     ov = oracle.overlay(repo, [rep["test_patch"], gold])
                     after = oracle.pytest_runs(image, ov, [oracle.relpath(rep["test_path"], variant["cwd"])], 1, variant)
                     s["f2p"] = bool(after and after[0]) and all(r["outcome"] == "passed" for r in after[0].values())
-                if stage == "fix":
+                same = fix.same_bug(ctx, rep["test_patch"], rep["test_path"], fixes) if stage == "fix" else None
+                if same:
+                    s["same_as"] = same
+                elif stage == "fix":
                     f = fix.fix(ctx, c, rep["test_patch"], rep["test_path"])
                     s["fix"], s["fix_tried"] = f["verdict"], f["tried"]
                     if f["verdict"] == "fixed":
                         rv = review.review(ctx, c, rep["test_patch"], rep["test_path"], f)
                         s |= {"review": rv["verdict"], "judges": rv["judges"], "fix_patch": rv["fixed"]["fix_patch"]}
                     s["proven_pass"] = s.get("review") == "PASS"
+                    if s["proven_pass"]:
+                        fixes[c.fp] = s["fix_patch"]
             samples.append(s)
         res["reproduced"] = sum(s["verdict"] == "reproduced" for s in samples)
         res["found"] = any(s.get("gold") == "proven" for s in samples)
         res["proven_pass"] = sum(bool(s.get("proven_pass")) for s in samples)
-        res["e2e"] = any(s.get("proven_pass") and s.get("gold") == "proven" for s in samples)
+        res["e2e"] = any((s.get("proven_pass") or s.get("same_as")) and s.get("gold") == "proven" for s in samples)
         if case["set"] == "swt_lite":
             res["f2p"] = any(s.get("f2p") for s in samples)
         res["verdicts"] = {v: sum(s["verdict"] == v for s in samples) for v in sorted({s["verdict"] for s in samples})}
