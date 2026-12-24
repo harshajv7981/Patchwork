@@ -113,6 +113,34 @@ class Review(unittest.TestCase):
         out, _ = self.run_panel(["REVISE", "PASS"], refix={"verdict": "unfixed"})
         self.assertEqual(out["verdict"], "FAIL")
 
+    def test_judges_see_how_the_project_is_used(self):
+        root, cand, ctx = setup()
+        for name, text in {"README.md": "Run `calc FILE`.", "README.docker.md": "docker",
+                           "pyproject.toml": '[project.scripts]\ncalc = "calc.cli:main"\n',
+                           "calc/cli.py": "from calc.stats import mean\n\n\ndef main():\n    print(mean([1.0]))\n",
+                           "tests/test_stats.py": "mean([2])\n"}.items():
+            (root / name).parent.mkdir(exist_ok=True)
+            (root / name).write_text(text)
+        prompts = []
+        ctx.llm = lambda p, **k: prompts.append(p) or '{"verdict": "PASS"}'
+        review.review(ctx, cand, "TP", "t.py", {"fix_patch": fix.to_patch(root, GOOD)})
+        self.assertEqual(len(prompts), 2)
+        for p in prompts:
+            self.assertIn("Run `calc FILE`.", p)
+            self.assertIn("def main():", p)
+            self.assertIn("calc/cli.py:5\n", p)      # the call to the function the fix changes
+            self.assertNotIn("calc/stats.py:1\n", p)  # not its definition, nor the tests' calls
+            self.assertNotIn("tests/test_stats.py", p)
+
+    def test_usage_reads_nothing_outside_the_checkout(self):
+        root, _, ctx = setup()
+        secret = Path(tempfile.mkdtemp()) / "secret.py"
+        secret.write_text("TOKEN = mean(1)\n")
+        (root / "README.md").symlink_to(secret)
+        (root / "calc/link.py").symlink_to(secret)
+        (root / "pyproject.toml").write_text(f'[project.scripts]\nx = "{secret.with_suffix("")}:main"\n')
+        self.assertNotIn("TOKEN", review.usage(ctx, fix.to_patch(root, GOOD)))
+
     def test_unreadable_reply_fails(self):
         root, cand, ctx = setup()
         ctx.llm = lambda *a, **k: "I think it's fine"
