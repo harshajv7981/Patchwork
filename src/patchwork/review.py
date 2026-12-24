@@ -5,22 +5,70 @@
 Two judges on the mid tier, each with the test, its output and the proven fix: a maintainer
 (would I merge this and thank the reporter?) and an adversarial critic (argue it isn't a real
 bug: undocumented behaviour, a misread spec, a test of the test's own helper, a fix that breaks
-the API). Both must say PASS. One REVISE cycle: the notes go back to fix.fix() and the new fix
+the API, an input no ordinary use produces). Both also see how the project is used (`usage`).
+Both must say PASS. One REVISE cycle: the notes go back to fix.fix() and the new fix
 is judged once more. A security candidate also needs the exploitability judge to say an
 attacker can reach it through real entry points.
 """
 from __future__ import annotations
 
+import ast
+import re
+from pathlib import Path
+
 from patchwork import fix as fixer
+from patchwork.env import recipe
 from patchwork.hunt import Candidate, Context
+from patchwork.prove import minimize, oracle
 
 VERDICTS = ("PASS", "REVISE", "FAIL")
+PART = 10_000  # characters of each file, and of the calls
 
 
-def judge(ctx: Context, name: str, cand: Candidate, fixed: dict) -> dict:
+def inside(root: Path, path: Path | str) -> str:
+    """The file's text, or "" for one outside the checkout: the repo names these paths and links."""
+    p = (root / path).resolve()
+    return p.read_text(errors="replace") if p.is_relative_to(root.resolve()) and p.is_file() else ""
+
+
+def usage(ctx: Context, fix_patch: str) -> str:
+    """How the project is used, for the reachability question: its README, the code behind its
+    console commands, and the calls to the functions the fix changes."""
+    root, parts = Path(ctx.checkout), []
+    for readme in sorted(root.glob("README*"), key=lambda p: len(p.name))[:1]:
+        parts.append(f'<file path="{readme.name}">\n{inside(root, readme)[:PART]}\n</file>')
+    project = recipe._toml(root / "pyproject.toml")
+    scripts = {**project.get("project", {}).get("scripts", {}),
+               **project.get("tool", {}).get("poetry", {}).get("scripts", {})}
+    for mod in sorted({str(v).split(":")[0].replace(".", "/") for v in scripts.values()}):
+        for path in (f"{mod}.py", f"src/{mod}.py", f"{mod}/__init__.py", f"src/{mod}/__init__.py"):
+            if text := inside(root, path):
+                parts.append(f'<file path="{path}">\n{text[:PART]}\n</file>')
+                break
+    names = set()
+    for path, lines in minimize.changed_lines(fix_patch, "old").items():
+        try:
+            tree = ast.parse(inside(root, path))
+        except (SyntaxError, ValueError):
+            continue
+        names |= {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                  and not n.name.startswith("__") and lines & set(range(n.lineno, n.end_lineno + 1))}
+    if names:
+        call, calls = re.compile(r"(?<!def )\b(" + "|".join(sorted(names)) + r")\s*\("), []
+        for p in sorted(root.rglob("*.py")):
+            rel = str(p.relative_to(root))
+            if ".git" in p.parts or oracle.is_test_code(rel):
+                continue
+            text = inside(root, p).splitlines()
+            calls += [f"{rel}:{i + 1}\n" + "\n".join(text[max(i - 3, 0):i + 3]) for i, l in enumerate(text) if call.search(l)]
+        parts.append("<calls>\n" + "\n\n".join(calls)[:PART] + "\n</calls>")
+    return "\n\n".join(parts)
+
+
+def judge(ctx: Context, name: str, cand: Candidate, fixed: dict, use: str) -> dict:
     from patchwork import llm
     prompt, h = llm.render(name, repo=ctx.repo, target=cand.target_qualname or "(unknown)", test=cand.check_source,
-                           output=(cand.evidence.get("output") or "")[-3000:], fix=fixed["fix_patch"],
+                           output=(cand.evidence.get("output") or "")[-3000:], fix=fixed["fix_patch"], usage=use,
                            context=fixer.sources(ctx, fixer.localize(ctx, cand)))
     reply = llm.json_reply(llm.ask(ctx.llm, prompt, stage=f"review.{name}", tier="mid", fp=cand.fp,
                                    prompt_name=name, prompt_hash=h)) or {}
@@ -31,7 +79,8 @@ def judge(ctx: Context, name: str, cand: Candidate, fixed: dict) -> dict:
 
 def panel(ctx: Context, cand: Candidate, fixed: dict) -> list[dict]:
     names = ["review_maintainer", "review_critic"] + (["review_exploit"] if cand.evidence.get("security") else [])
-    return [judge(ctx, n, cand, fixed) for n in names]
+    use = usage(ctx, fixed["fix_patch"])
+    return [judge(ctx, n, cand, fixed, use) for n in names]
 
 
 def review(ctx: Context, cand: Candidate, test_patch: str, test_path: str, fixed: dict) -> dict:

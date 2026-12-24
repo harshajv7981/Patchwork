@@ -213,6 +213,33 @@ class Dedupe(unittest.TestCase):
         with mock.patch.object(dedupe, "gh", side_effect=RuntimeError("rate limited")):
             self.assertEqual(dedupe.check("o/r", self.cand, set(), llm=lambda *a, **k: "{}")["verdict"], "unsearched")
 
+    def test_one_missed_match_or_unreadable_reply_is_not_new(self):
+        items = {"items": [{"html_url": "https://github.com/o/r/issues/7", "title": "parse fails", "body": "", "state": "open"}]}
+        for last, verdict in (('{"duplicate": 0}', "duplicate"), ("I think so", "unsearched")):
+            replies = iter(["{}", '{"duplicate": null}', last])  # the searches, then the judge twice
+            with mock.patch.object(dedupe, "gh", return_value=items):
+                self.assertEqual(dedupe.check("o/r", self.cand, set(), llm=lambda *a, **k: next(replies))["verdict"], verdict)
+
+    def test_a_fix_the_audited_code_already_has_is_no_duplicate(self):
+        def gh(path, **params):
+            if path == "search/issues":
+                return {"items": [{"html_url": f"https://github.com/o/r/{n}", "title": n, "body": "", "state": "closed"}
+                                  for n in ("pull/1", "issues/2", "issues/3")]}
+            if path == "graphql":  # issue 2 was closed by PR 1; issue 3 was closed by hand
+                pr = {"mergeCommit": {"oid": "abc"}}
+                return {"data": {"resource": {
+                    "pull/1": {"state": "MERGED", **pr},
+                    "issues/2": {"state": "CLOSED", "timelineItems": {"nodes": [{"closer": pr}]}},
+                    "issues/3": {"state": "CLOSED", "timelineItems": {"nodes": [{"closer": None}]}},
+                }[params["url"].split("/r/")[1]]}}
+            return {"behind_by": 0 if path == "repos/o/r/compare/abc...after" else 1}
+
+        first = lambda *a, **k: '{"duplicate": 0}'  # always calls the first result it is shown a match
+        with mock.patch.object(dedupe, "gh", side_effect=gh):
+            check = lambda head: dedupe.check("o/r", self.cand, set(), head=head, llm=first)["match"]
+            self.assertEqual(check("after"), "https://github.com/o/r/issues/3")  # turned down by hand: still known
+            self.assertEqual(check("before"), "https://github.com/o/r/pull/1")  # fixed since the audited commit
+
     def test_bench_mode_never_searches(self):
         with mock.patch.object(dedupe, "gh") as gh:
             self.assertEqual(dedupe.check("o/r", self.cand, set(), search=False)["verdict"], "new")
