@@ -31,12 +31,11 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 from build_external import files_in
 from build_history import is_test_file
-from check import BENCH, git, run_case
+from check import BENCH, git, results_file, run_case
 
 RULES = """BENCH MODE. This is a benchmark replay, not a real run; these rules override the skill.
 - The repo is already checked out at {repo} at a historical commit. Audit that checkout. Do not
@@ -171,7 +170,7 @@ def main() -> int:
                # API-rate equivalent; on a subscription it is a share of the usage window, not a bill
                "cost_usd": round(cost, 2), "cost_per_found": round(cost / counts["found"], 2) if counts.get("found") else None}
     print(json.dumps(summary))
-    out = BENCH / "results" / f"bot-{args.set}-{args.model}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
+    out = results_file(f"bot-{args.set}-{args.model}")
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps({"summary": summary, "cases": results}, indent=2) + "\n")
     print(f"wrote {out.relative_to(BENCH.parent)}")

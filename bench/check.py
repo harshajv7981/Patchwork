@@ -5,7 +5,7 @@
 
 For each case in bench/cases/<set>: fetch the repo at its base commit, apply the test patch
 and run the test files (they must FAIL), then apply the fix patch and run them again (they
-must PASS). Writes bench/results/<set>-<UTC time>.json and prints a summary.
+must PASS). Writes bench/results/<set>-<UTC time>-<pid>.json and prints a summary.
 
 Exit 1 when a case the last committed result reproduced no longer does, or when a negative
 case is "proven". Verdicts: reproduced, test_passes_before, errors_before, fails_after_fix, setup_error, no_tests,
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -26,6 +27,11 @@ from pathlib import Path
 
 BENCH = Path(__file__).resolve().parent
 SANDBOX = BENCH.parent / ".claude" / "skills" / "patchwork-bot" / "scripts" / "sandbox.py"
+
+
+def results_file(name: str, shard: str = "") -> Path:
+    """The process id keeps apart runs started in the same second."""
+    return BENCH / "results" / f"{name}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{os.getpid()}{shard}.json"
 
 
 def verdict(before: dict, after: dict | None) -> str:
@@ -132,7 +138,7 @@ def main() -> int:
     summary = summarize(results)
     print(json.dumps(summary))
     baseline = sorted((BENCH / "results").glob(f"{args.set}-*.json"))
-    out = BENCH / "results" / f"{args.set}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
+    out = results_file(args.set)
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps({"summary": summary, "cases": results}, indent=2) + "\n")
     print(f"wrote {out.relative_to(BENCH.parent)}")
