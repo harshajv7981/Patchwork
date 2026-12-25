@@ -74,8 +74,9 @@ def test_dir(case: dict, repo: Path) -> str:
 
 def hit(sample: dict) -> bool:
     """The gold fix made this test pass. The oracle's later checks judge the gold fix, not the finding:
-    a real fix often changes old tests too (`breaks_tests`)."""
-    return sample.get("gold") in ("proven", "breaks_tests", "lint")
+    a real fix often changes old tests too (`breaks_tests`), or leaves a second bug the test also met
+    (`example_still_fails`)."""
+    return sample.get("gold") in ("proven", "example_still_fails", "breaks_tests", "lint")
 
 
 def in_turn(cands: list[hunt.Candidate]) -> list[hunt.Candidate]:

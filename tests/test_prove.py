@@ -217,6 +217,49 @@ class Impact(unittest.TestCase):
         self.assertEqual(ran.call_args_list[1].args[2], ["tests/test_new.py"])  # the whole file, not the ids
 
 
+class ReportedExample(unittest.TestCase):
+    """bench/cases/oracle/example-left.json, with the sandbox faked."""
+    CASE = json.loads((BENCH / "example-left.json").read_text())
+    TEST = "tests/test_pw_fare.py::TestFare::test_never_negative"
+    CALL = "reproduce_failure('6.100.0', b'AXic+/=')"
+
+    def prove(self, replayed: str, printed: str = f"adding @{CALL} as a decorator"):
+        """prove() where the test passes after the fix and the reported input ends in `replayed`."""
+        ran = []
+
+        def runs(image, files, targets, n, variant=None, timeout=0):
+            ran.append((files, targets))
+            fixed = b"return km\n" in files.get("calc/fares.py", b"")
+            red = {"outcome": "failure", "exc": "KeyError", "frame": "calc/fares.py:4", "text": "KeyError: 12345"}
+            replay = red | {"exc": replayed, "text": f"km=12345,\n{replayed}: 12345"}
+            return [{t if "::" in t else self.TEST: replay if "replay" in t else {"outcome": "passed"} if fixed else red
+                     for t in targets}] * n
+        with mock.patch.object(oracle, "pytest_runs", runs), \
+                mock.patch.object(oracle, "exec_script", lambda *a, **k: (1, printed)), \
+                mock.patch.object(impact, "check", return_value={"ok": True}), \
+                mock.patch.object(minimize, "lint", return_value={"new": []}):
+            return oracle.prove("img", checkout(self.CASE["files"]), self.CASE["test_patch"], self.CASE["fix_patch"],
+                                tools_image="img"), ran
+
+    def test_a_fix_that_leaves_the_reported_input_failing_is_rejected(self):
+        rep, ran = self.prove("KeyError")
+        self.assertEqual(rep["verdict"], "example_still_fails")
+        self.assertIn("km=12345", rep["detail"])  # what the next round's model is told
+        files, targets = ran[-1]
+        replay = next(t for t in targets if t != self.TEST)
+        self.assertTrue(replay.endswith("::TestFare::test_never_negative"))
+        self.assertIn(f"TestFare.test_never_negative = _pw_h.{self.CALL}(TestFare.test_never_negative)",
+                      files[replay.split("::")[0]].decode())
+
+    def test_a_fix_that_covers_the_reported_input_is_proven(self):
+        self.assertEqual(self.prove("DidNotReproduce")[0]["verdict"], "proven")
+
+    def test_without_a_replay_code_the_test_alone_decides(self):
+        rep, ran = self.prove("KeyError", printed="")
+        self.assertEqual(rep["verdict"], "proven")
+        self.assertEqual(ran[-1][1], [self.TEST])
+
+
 class Overlay(unittest.TestCase):
     def test_applies_in_order_and_refuses_bad_patches(self):
         repo = checkout(REAL["files"])

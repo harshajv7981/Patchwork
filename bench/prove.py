@@ -7,8 +7,9 @@
 history: the 14 merged bugs; every one must be proven.
 negative: the same bugs already fixed (-prefixed) or without their fix (-nofix); none may be.
 oracle: synthetic repos (bench/cases/oracle): a real bug that must be proven, a 1-in-3 flake that
-must be rejected, and import-error and fixture tests that must be classified `error`, in every
-one of the case's `trials`.
+must be rejected, import-error and fixture tests that must be classified `error`, and a fix that
+leaves the input Hypothesis reported failing (`example_still_fails`), in every one of the case's
+`trials`.
 bugsinpy, swt_lite: each benchmark bug's own test and fix, which should be proven. Not part of
 the Phase 3 gate (not in the default sets): the share proven is the env-and-oracle ceiling for the
 Phase 4 hunt gate, which can't find a bug whose repo it can't set up. Their environments come from
@@ -80,7 +81,7 @@ def passed(case: dict, verdicts: list[str]) -> bool:
     if case["set"] == "negative":
         return "proven" not in verdicts
     expect = case["expect"]
-    return all(v == expect for v in verdicts) if expect in ("proven", "error") else "proven" not in verdicts
+    return all(v == expect for v in verdicts) if expect in ("proven", "error", "example_still_fails") else "proven" not in verdicts
 
 
 def environment(first: dict, work: Path, propose) -> dict:

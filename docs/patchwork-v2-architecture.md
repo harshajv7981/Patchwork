@@ -193,7 +193,7 @@ The run takes the top K that pass `policy.may_submit`. Language detection drops 
 - The outcome parsed from JUnit XML is `failure`, never `error`, so collection, import and fixture errors are rejected.
 - The innermost non-test traceback frame lies inside the package source tree (the module set from `coverage` of the package), and the exception type is `AssertionError` or the type declared in the candidate.
 - **Test impact analysis.** Run the full suite once per environment build under `coverage run --context=test` (cached with the image). Map changed lines to the tests that cover them. Run that set before and after the fix and require `failures_after ⊆ failures_before`.
-- With the fix applied, the new test passes 3/3.
+- With the fix applied, the new test passes 3/3, and so does the exact input a Hypothesis test reported, replayed on its own.
 - **`ddmin` over the fix hunks.** Drop any hunk whose removal keeps the test green, so the minimal fix is what ships.
 - The repo's own `pre-commit run --files <changed>` (or ruff/flake8 with the repo's config) is clean on changed lines, because a PR that fails CI on lint is a self-inflicted rejection.
 

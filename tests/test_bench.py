@@ -193,8 +193,8 @@ class Pins(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("bench_hunt", Path(prove.BENCH) / "hunt.py")
         bench_hunt = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(bench_hunt)
-        self.assertEqual([v for v in ("proven", "breaks_tests", "lint", "fails_after_fix", "flaky_after_fix", "error", None)
-                          if bench_hunt.hit({"gold": v})], ["proven", "breaks_tests", "lint"])
+        self.assertEqual([v for v in ("proven", "example_still_fails", "breaks_tests", "lint", "fails_after_fix", "flaky_after_fix", "error", None)
+                          if bench_hunt.hit({"gold": v})], ["proven", "example_still_fails", "breaks_tests", "lint"])
         cands = [SimpleNamespace(kind=k) for k in ["doctest"] * 2 + ["pbt"] * 3 + ["lens"] * 2]
         self.assertEqual([c.kind for c in bench_hunt.in_turn(cands)],
                          ["pbt", "lens", "pbt", "lens", "pbt", "doctest", "doctest"])
