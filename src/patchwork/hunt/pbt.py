@@ -1,19 +1,18 @@
 """Agentic property-based testing (after Maaz et al.): the model writes Hypothesis properties for
-the package's most promising public functions, the sandbox runs them, and a property that
-fails is a candidate with the shrunk input Hypothesis found.
+the package's largest functions, the sandbox runs them, and a property that fails is a candidate
+with the shrunk input Hypothesis found.
 
-Targets are ranked by fan-in (how often the repo calls the name), size (AST nodes) and how sparsely
-the tests mention it, with a bonus for a docstring, because a stated invariant is what a property
-checks. Every file gets the PROFILE prelude: 500 examples, no deadline, derandomized and no example
+Targets are ranked by size (AST nodes), internal functions included. On the 80 BugsInPy and SWT-bench
+Lite cases, a function the real fix changed is in the top 6 more often that way (42 times) than with
+fan-in, missing tests and docstrings weighed in (37).
+Every file gets the PROFILE prelude: 500 examples, no deadline, derandomized and no example
 database, so the oracle's 10 base runs see the same failure every time. One bug is reported per test:
 two at once come as Hypothesis's own MultipleFailures error, which the oracle rejects.
 """
 from __future__ import annotations
 
 import ast
-import math
 import re
-from collections import Counter
 from pathlib import Path
 
 from patchwork.hunt import Candidate, Context, converse, module_of
@@ -24,12 +23,13 @@ _pw_settings.register_profile("pw", max_examples=500, deadline=None, derandomize
                               suppress_health_check=list(HealthCheck), report_multiple_bugs=False)
 _pw_settings.load_profile("pw")
 '''
-CALL = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
-MAX_FILES = 4000
 
 
-def functions(path: Path, rel: str) -> list[tuple[str, ast.AST]]:
-    """(qualname, node) for public functions and public methods of public classes."""
+def functions(path: Path, rel: str, internal: bool = False) -> list[tuple[str, ast.AST]]:
+    """(qualname, node) for public functions and public methods of public classes, plus the
+    `_internal` ones (but no dunders) when asked."""
+    def listed(name: str) -> bool:
+        return not name.startswith("_") or internal and not name.startswith("__")
     try:
         tree = ast.parse(path.read_text(errors="replace"))
     except (SyntaxError, ValueError):
@@ -37,37 +37,39 @@ def functions(path: Path, rel: str) -> list[tuple[str, ast.AST]]:
     mod = module_of(rel)
     out = []
     for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith("_"):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and listed(node.name):
             out.append((f"{mod}.{node.name}", node))
-        elif isinstance(node, ast.ClassDef) and not node.name.startswith("_"):
+        elif isinstance(node, ast.ClassDef) and listed(node.name):
             out += [(f"{mod}.{node.name}.{f.name}", f) for f in node.body
-                    if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and not f.name.startswith("_")]
+                    if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and listed(f.name)]
     return out
 
 
-def targets(ctx: Context, n: int) -> list[tuple[str, str, float]]:
-    """The top `n` (qualname, path, score) in scope."""
+def targets(ctx: Context, n: int) -> list[tuple[str, str, int]]:
+    """The `n` largest (qualname, path, size) in scope."""
     root = Path(ctx.checkout)
-    every = [p for p in root.rglob("*.py") if ".git" not in p.parts][:MAX_FILES]
-    calls, tested = Counter(), set()
-    for p in every:
-        text = p.read_text(errors="replace")
-        calls.update(CALL.findall(text))
-        if oracle.is_test_code(str(p.relative_to(root))):
-            tested.update(CALL.findall(text))
-    scored = []
+    sized = []
     for rel in ctx.scope:
         if not rel.endswith(".py") or oracle.is_test_code(rel) or not (root / rel).is_file():
             continue
-        for qual, node in functions(root / rel, rel):
-            name = qual.rsplit(".", 1)[-1]
+        for qual, node in functions(root / rel, rel, internal=True):
             size = sum(1 for _ in ast.walk(node))
-            if size < 12:  # a one-line wrapper has no property worth a model call
-                continue
-            score = (1 + math.log1p(max(calls[name] - 1, 0))) * math.sqrt(size) \
-                * (1.5 if name not in tested else 1.0) * (1.3 if ast.get_docstring(node) else 1.0)
-            scored.append((qual, rel, score))
-    return sorted(scored, key=lambda t: -t[2])[:n]
+            if size >= 12:  # a one-line wrapper has no property worth a model call
+                sized.append((qual, rel, size))
+    return sorted(sized, key=lambda t: -t[2])[:n]
+
+
+def reach(path: Path, rel: str, qualname: str) -> str:
+    """For an internal function, the prompt's note on testing it the way a user reaches it."""
+    if "._" not in qualname[len(module_of(rel)):]:
+        return ""
+    name = qualname.rsplit(".", 1)[-1]
+    text = path.read_text(errors="replace")
+    by = [q[len(module_of(rel)) + 1:] for q, node in functions(path, rel, internal=True) if q != qualname
+          and re.search(rf"(?<!def )\b{re.escape(name)}\s*\(", ast.get_source_segment(text, node) or "")]
+    return (f"`{name}` is internal: users never call it. Test it only through the project's public API, "
+            "with a call that reaches it, and state what that public call promises."
+            + (f" In this file it is called by: {', '.join(by[:20])}." if by else "") + "\n\n")
 
 
 def source_of(path: Path, rel: str, qualname: str) -> str:
@@ -119,7 +121,8 @@ def hunt(ctx: Context) -> list[Candidate]:
     for qual, rel, _ in targets(ctx, ctx.budget["targets"]):
         path = Path(ctx.checkout) / rel
         prompt, h = llm.render("hunt_pbt", repo=ctx.repo, qualname=qual, path=rel,
-                               source=source_of(path, rel, qual)[:12000], outline=outline(path))
+                               source=source_of(path, rel, qual)[:30000], outline=outline(path),
+                               reach=reach(path, rel, qual))
         out += converse(ctx, "pbt", prompt, h, qual, qual.replace(".", "_"), {"target": qual},
                         prelude=PROFILE, shape=shape)
     return out
