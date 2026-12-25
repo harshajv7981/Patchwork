@@ -36,8 +36,9 @@ def chunks(text: str, limit: int) -> list[str]:
         out.append(head + text[a:b])
         a = b
         head = f"# ... continued from line {text.count(chr(10), 0, a) + 1}"
-        if text[a].isspace() and (cls := re.findall(r"(?m)^class .*", text[:a])):
-            head += f", in `{cls[-1]}`"
+        tops = re.findall(r"(?m)^(?:async def|def|class)\b.*", text[:a])
+        if text[a].isspace() and tops and tops[-1].startswith("class"):
+            head += f", in `{tops[-1]}`"
         head += "\n"
     return out + [head + text[a:]]
 

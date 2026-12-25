@@ -152,8 +152,8 @@ def emit(ctx: Context, kind: str, qualname: str, source: str, results: dict[str,
         test = node.split(".py::", 1)[-1]
         where = qualname_at(ctx.checkout, r.get("frame")) or qualname  # the failing package function, if any
         # ponytail: a test that fails at its own assert with no known target is keyed by its test
-        # name, which the model chose; two runs may name one bug twice and dedupe's search can't help.
-        key = where or f"{kind}:{test}"
+        # file and name, which the model chose; two runs may name one bug twice and dedupe's search can't help.
+        key = where or f"{kind}:{node}"
         try:
             src = only(source, test)
             out.append(Candidate(fingerprint(ctx.repo, key.rsplit(".", 1)[0], key, r.get("exc") or "", input_shape),

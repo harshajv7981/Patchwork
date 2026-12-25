@@ -165,6 +165,17 @@ class Generators(unittest.TestCase):
         self.assertIn("In this file it is called by: api.", prompts[0])
         self.assertEqual(pbt.reach(root / "pkg/core.py", "pkg/core.py", "pkg.core.api"), "")
 
+    def test_pbt_callers_leave_out_same_named_methods(self):
+        root = checkout({"pkg/core.py": "class A:\n    def _f(self):\n        return 1\n\n    def go(self):\n        return self._f()\n\n\n"
+                                        "class B:\n    def _f(self):\n        return 2\n"})
+        self.assertIn("called by: A.go.", pbt.reach(root / "pkg/core.py", "pkg/core.py", "pkg.core.A._f"))
+
+    def test_pbt_shows_a_long_function_whole(self):
+        root = checkout({"pkg/core.py": f'def api(x):\n    """{"d" * 25_000}"""\n    return x + 1 + 2 + 3 + 1234\n'})
+        prompts = []
+        pbt.hunt(ctx(root, lambda prompt, **k: prompts.append(prompt) or "NO_BUG"))
+        self.assertIn("+ 1234", prompts[0])
+
     def test_lens_reads_whole_files(self):
         meth = "    @deco\n    def m{}(self):\n        return 1\n\n"
         text = "import os\n\n\nclass K(Base):\n" + "".join(meth.format(i) for i in range(40)) + "x = '" + "y" * 900 + "'\n"
@@ -176,9 +187,19 @@ class Generators(unittest.TestCase):
         line = text[:len(kept[0])].count("\n") + 1
         self.assertTrue(parts[1].startswith(f"# ... continued from line {line}, in `class K(Base):`\n"))
         self.assertEqual(llm_lens.chunks("", 400), [""])
+        after = llm_lens.chunks("class K:\n    x = 1\n\n\ndef outer():\n" + "    a = 1\n" * 40, 200)
+        self.assertNotIn("class K", after[-1])
         both = llm_lens.batches(root, ["pkg/core.py", "pkg/b.py"], 2000)
         self.assertIn("B = 1", both[-1])
         self.assertIn("def m39(self)", "".join(both))
+
+    def test_lens_keeps_two_bugs_with_one_test_name(self):
+        root = checkout({"a.py": "#" * 59_990, "b.py": "#" * 59_990})
+        c = ctx(root, lambda prompt, **k: "```python\ndef test_empty():\n    assert 0\n```")
+        c.scope = ["a.py", "b.py"]
+        with mock.patch.object(hunt, "try_once", lambda c, path, src: {
+                f"{path}::test_empty": {"outcome": "failure", "exc": "AssertionError", "frame": f"{path}:2"}}):
+            self.assertEqual(len(hunt.run(c, [llm_lens])), 2)
 
     def test_pbt_shape(self):
         text = "Falsifying example: test_p(\n    xs=[0, ''],\n    n=3,\n)\n"

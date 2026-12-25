@@ -66,7 +66,7 @@ def reach(path: Path, rel: str, qualname: str) -> str:
     name = qualname.rsplit(".", 1)[-1]
     text = path.read_text(errors="replace")
     by = [q[len(module_of(rel)) + 1:] for q, node in functions(path, rel, internal=True) if q != qualname
-          and re.search(rf"\b{re.escape(name)}\s*\(", ast.get_source_segment(text, node) or "")]
+          and re.search(rf"(?<!def )\b{re.escape(name)}\s*\(", ast.get_source_segment(text, node) or "")]
     return (f"`{name}` is internal: users never call it. Test it only through the project's public API, "
             "with a call that reaches it, and state what that public call promises."
             + (f" In this file it is called by: {', '.join(by[:20])}." if by else "") + "\n\n")
@@ -121,7 +121,7 @@ def hunt(ctx: Context) -> list[Candidate]:
     for qual, rel, _ in targets(ctx, ctx.budget["targets"]):
         path = Path(ctx.checkout) / rel
         prompt, h = llm.render("hunt_pbt", repo=ctx.repo, qualname=qual, path=rel,
-                               source=source_of(path, rel, qual)[:12000], outline=outline(path),
+                               source=source_of(path, rel, qual)[:30000], outline=outline(path),
                                reach=reach(path, rel, qual))
         out += converse(ctx, "pbt", prompt, h, qual, qual.replace(".", "_"), {"target": qual},
                         prelude=PROFILE, shape=shape)
