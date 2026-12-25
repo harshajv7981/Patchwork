@@ -82,6 +82,19 @@ class Fixing(unittest.TestCase):
         with self.assertRaises(UsageLimit):  # the spent window still stops the run
             fix.fix(ctx, cand, "TP", "tests/test_pw.py")
 
+    def test_a_wrong_doc_is_not_a_bug(self):
+        root, cand, ctx = setup()
+        (root / "calc/stats.py").write_text(SRC.replace("\n", '\n    """>>> mean([1])\n    2"""\n', 1))
+        doc = "<<<<<<< SEARCH calc/stats.py\n    2\"\"\"\n=======\n    1\"\"\"  # so\n>>>>>>> REPLACE\n"
+        proven = {"verdict": "proven", "fix": fix.to_patch(root, GOOD)}
+        for kind, replies, verdict in (("doctest", [doc] * 3, "docs_only"), ("doctest", [doc, GOOD, doc], "fixed"),
+                                       ("lens", [doc] * 3, "fixed")):  # a docstring the code reads is code
+            cand.kind, left = kind, iter(replies)
+            ctx.llm = lambda *a, **k: next(left)
+            with mock.patch.object(fix, "green", return_value=True), \
+                    mock.patch.object(fix.oracle, "prove", return_value=proven):
+                self.assertEqual(fix.fix(ctx, cand, "TP", "tests/test_pw.py")["verdict"], verdict, (kind, replies))
+
     def test_same_bug(self):
         _, _, ctx = setup()
         with mock.patch.object(fix, "green", side_effect=lambda c, t, patch, p: patch == "B"):

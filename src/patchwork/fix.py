@@ -1,6 +1,6 @@
 """Fix a reproduced candidate. Architecture §4.2 `fix.py`.
 
-  fix(ctx, cand, test_patch, notes="") -> {verdict, fix_patch, report, rounds, tried}
+  fix(ctx, cand, test_patch, notes="") -> {verdict: fixed | unfixed | docs_only, fix_patch, report, rounds, tried}
   same_bug(ctx, test_patch, test_path, fixes) -> fp of the finding whose fix already covers this one
 
 Localize from the failing frame and the target, ask the model for PATCHES candidate fixes in
@@ -8,9 +8,12 @@ parallel (search/replace edits, never test code), keep the ones that turn the te
 run, prove those with the Phase 3 oracle (which also minimizes them and runs the impacted tests
 and the linter), and keep the smallest proven fix. Up to ROUNDS rounds, each told why the last
 round's fixes failed. `notes` carries a reviewer's REVISE request into the first round.
+
+A documented example that only documentation edits put right is a wrong doc, not a bug: "docs_only".
 """
 from __future__ import annotations
 
+import ast
 import difflib
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -84,6 +87,25 @@ def green(ctx: Context, test_patch: str, fix_patch: str, test: str) -> bool:
     return bool(runs and runs[0]) and all(r["outcome"] == "passed" for r in runs[0].values())
 
 
+def code(text: str) -> str:
+    """What `text` runs: its syntax tree without comments and the strings that hold documented examples
+    (docstrings, and docs kept in variables, as pandas does)."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return text
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and ">>>" in node.value:
+            node.value = ""
+    return ast.dump(tree)
+
+
+def docs_only(checkout: Path, patch: str) -> bool:
+    return all(path.endswith((".md", ".rst")) or path.endswith(".py")
+               and code((checkout / path).read_text(errors="replace")) == code(after.decode(errors="replace"))
+               for path, after in oracle.overlay(checkout, [patch]).items())
+
+
 def same_bug(ctx: Context, test_patch: str, test_path: str, fixes: dict[str, str]) -> str | None:
     """Two tests can show one bug under different names. `fixes` maps the findings already fixed to
     their patches; the first patch that also turns this test green makes it the same bug."""
@@ -116,6 +138,10 @@ def fix(ctx: Context, cand: Candidate, test_patch: str, test_path: str, notes: s
                 tried.append({"round": rnd, "verdict": "same"})
                 continue
             seen.add(patch)
+            # only for documented examples: any other test that a docstring turns green reads it at run time (docopt)
+            if cand.kind == "doctest" and docs_only(ctx.checkout, patch):
+                tried.append({"round": rnd, "verdict": "docs_only"})
+                continue
             if not green(ctx, test_patch, patch, test_path):
                 tried.append({"round": rnd, "verdict": "still_fails", "lines": patch.count("\n")})
                 why.append(f"a fix after which the test still fails:\n{patch[-1500:]}")
@@ -130,6 +156,8 @@ def fix(ctx: Context, cand: Candidate, test_patch: str, test_path: str, notes: s
                 why.append(f"a fix the oracle rejected ({rep['verdict']}: {rep.get('detail', '')[:400]}):\n{patch[-1500:]}")
         if best:
             return {"verdict": "fixed", "fix_patch": best[1]["fix"], "report": best[1], "rounds": rnd, "tried": tried}
+        if any(t["verdict"] == "docs_only" for t in tried):
+            return {"verdict": "docs_only", "fix_patch": "", "report": None, "rounds": rnd, "tried": tried}
         history += f"\n\nRound {rnd} produced:\n" + "\n---\n".join(dict.fromkeys(why)) + \
                    "\n\nWrite a different fix."
     return {"verdict": "unfixed", "fix_patch": "", "report": None, "rounds": ROUNDS, "tried": tried}
