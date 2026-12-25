@@ -193,6 +193,15 @@ class Generators(unittest.TestCase):
         self.assertIn("B = 1", both[-1])
         self.assertIn("def m39(self)", "".join(both))
 
+    def test_two_bugs_seen_by_one_assert_helper_stay_apart(self):
+        root = checkout({"pkg/_testing.py": "def assert_equal(a, b):\n    raise AssertionError\n", "pkg/core.py": "A = 1\n"})
+        source = "def test_a():\n    assert 0\n\n\ndef test_b():\n    assert 0\n"
+        failed = {"outcome": "failure", "exc": "AssertionError", "frame": "pkg/_testing.py:2"}
+        found = hunt.emit(ctx(root), "lens", "", source, {f"tests/t.py::{t}": failed for t in ("test_a", "test_b")}, {})
+        self.assertEqual(len({c.fp for c in found}), 2)
+        self.assertEqual(hunt.emit(ctx(root), "pbt", "pkg.core.f", source, {"tests/t.py::test_a": failed}, {})[0].target_qualname,
+                         "pkg.core.f")
+
     def test_lens_keeps_two_bugs_with_one_test_name(self):
         root = checkout({"a.py": "#" * 59_990, "b.py": "#" * 59_990})
         c = ctx(root, lambda prompt, **k: "```python\ndef test_empty():\n    assert 0\n```")

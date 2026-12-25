@@ -21,7 +21,7 @@ With PW_ENV_REGISTRY set, a repo whose image is already in the registry is pulle
 it counts as a cache hit with pull_seconds, outside the cold medians. Unset it to measure cold builds.
 --agent stops calling the model once the Claude usage window is spent: those repos get the
 verdict agent_limited, and `--only` re-runs just them after the reset.
-Writes bench/results/env-<UTC time>.json with every repo's commit and test file, so a later
+Writes bench/results/env-<UTC time>-<pid>.json with every repo's commit and test file, so a later
 run can replay exactly the same 50 with --repos. Needs git, docker, the sandbox images.
 """
 from __future__ import annotations
@@ -34,11 +34,10 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 from build_history import is_test_file
-from check import BENCH, SANDBOX, git
+from check import BENCH, SANDBOX, git, results_file
 
 sys.path.insert(0, str(BENCH.parent / "src"))
 
@@ -205,7 +204,7 @@ def main() -> int:
     i, n = map(int, args.shard.split("/"))
     plan = plan[i::n]
     results = []
-    out = BENCH / "results" / f"env-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}{'' if n == 1 else f'-{i}of{n}'}.json"
+    out = results_file("env", "" if n == 1 else f"-{i}of{n}")
     out.parent.mkdir(exist_ok=True)
 
     def write():

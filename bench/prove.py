@@ -16,7 +16,7 @@ each benchmark's own pins (bench/pins.py), not the env layer.
 
 Cases that share a repo and base commit share one env build (env.build with need_pass=False:
 the sampled file must collect and run, prior failures are allowed). No Claude is used unless
---agent lets the env agent fix a build. Writes bench/results/prove-<UTC>.json, which
+--agent lets the env agent fix a build. Writes bench/results/prove-<UTC>-<pid>.json, which
 .gitignore keeps out of this public repo. Exit 1 when the gate fails. Needs git, docker, pw-base.
 """
 from __future__ import annotations
@@ -30,11 +30,10 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 import pins
-from check import BENCH, git
+from check import BENCH, git, results_file
 from env import pick_test
 
 from patchwork import env
@@ -209,7 +208,7 @@ def main() -> int:
     plan = [g for g in groups.values() if not pins.applies(g[0]) and g[0]["repo"] in mine] + pinned[i::n]
 
     results: list[dict] = []
-    out = BENCH / "results" / f"prove-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}{'' if n == 1 else f'-{i}of{n}'}.json"
+    out = results_file("prove", "" if n == 1 else f"-{i}of{n}")
     out.parent.mkdir(exist_ok=True)
     for group in plan:
         results += run_group(group, propose, args.trials)

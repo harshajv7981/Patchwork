@@ -5,14 +5,14 @@
 
 bugsinpy  doctest, pbt, static and lens hunt in the non-test files the gold fix touches: the
           localization is given at file level, and the summary says so. A candidate the oracle
-          reproduces is *found* when the gold fix proves it (it fails on the buggy commit, the gold
-          fix makes it pass, and every other oracle check holds): the hunt found that bug.
+          reproduces is *found* when it fails on the buggy commit and the gold fix makes it pass:
+          the hunt found that bug.
 swt_lite  the issue generator writes a test from the issue text. f2p: it failed before and passes
           with the gold fix (SWT-bench's metric); strict: the oracle proves it with the gold fix.
 
 With --stage fix (the default), each reproduced candidate also goes through fix.py and review.py.
 A *proven and passed* finding has its own proven fix and both judges' PASS; a bugsinpy case
-counts end to end when one of those is also proven by the gold fix. A candidate an earlier passed
+counts end to end when one of those is also found. A candidate an earlier passed
 fix already covers is the same bug (`same_as`) and isn't fixed or counted again. The 4a numbers (--stage hunt)
 stop at reproduction.
 
@@ -32,10 +32,9 @@ import sys
 import tempfile
 import time
 import urllib.request
-from datetime import datetime, timezone
 from pathlib import Path
 
-from check import BENCH
+from check import BENCH, results_file
 from prove import environment, test_side
 
 from patchwork import fix, hunt, llm, review
@@ -71,6 +70,12 @@ def test_dir(case: dict, repo: Path) -> str:
     for f in case.get("test_files", []):
         return str(Path(f).parent)
     return next((d for d in ("tests", "test", "testing") if (repo / d).is_dir()), "")
+
+
+def hit(sample: dict) -> bool:
+    """The gold fix made this test pass. The oracle's later checks judge the gold fix, not the finding:
+    a real fix often changes old tests too (`breaks_tests`)."""
+    return sample.get("gold") in ("proven", "breaks_tests", "lint")
 
 
 def in_turn(cands: list[hunt.Candidate]) -> list[hunt.Candidate]:
@@ -134,9 +139,9 @@ def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
                         fixes[c.fp] = s["fix_patch"]
             samples.append(s)
         res["reproduced"] = sum(s["verdict"] == "reproduced" for s in samples)
-        res["found"] = any(s.get("gold") == "proven" for s in samples)
+        res["found"] = any(hit(s) for s in samples)
         res["proven_pass"] = sum(bool(s.get("proven_pass")) for s in samples)
-        res["e2e"] = any((s.get("proven_pass") or s.get("same_as")) and s.get("gold") == "proven" for s in samples)
+        res["e2e"] = any((s.get("proven_pass") or s.get("same_as")) and hit(s) for s in samples)
         if case["set"] == "swt_lite":
             res["f2p"] = any(s.get("f2p") for s in samples)
         res["verdicts"] = {v: sum(s["verdict"] == v for s in samples) for v in sorted({s["verdict"] for s in samples})}
@@ -209,7 +214,7 @@ def labels(results: list[dict], n: int = 30) -> str:
         out += [f"## {i}. {s['case']}: `{s['target'] or '(no target)'}` ({s['kind']}{', security' if s['security'] else ''})",
                 "", "- [ ] true bug", "- [ ] not a bug", "- note: ", "",
                 f"Fails with `{s.get('exc')}` at `{s.get('frame')}`. "
-                + ("The benchmark's own fix also makes it pass." if s.get("gold") == "proven"
+                + ("The benchmark's own fix also makes it pass." if hit(s)
                    else "The benchmark's own fix does not make it pass, so this is a different bug."),
                 "", "```python", s["test"].rstrip(), "```", "", "```diff", s.get("fix_patch", "").rstrip(), "```", "",
                 *[f"> {j['judge'].removeprefix('review_')}: {j['verdict']}, {j['notes']}" for j in s.get("judges", [])], ""]
@@ -243,7 +248,7 @@ def main() -> int:
     cases = cases[i::n]
     (BENCH / "results").mkdir(exist_ok=True)
     text = issues() if any(c["set"] == "swt_lite" for c in cases) else {}
-    out = BENCH / "results" / f"hunt-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}{'' if n == 1 else f'-{i}of{n}'}.json"
+    out = results_file("hunt", "" if n == 1 else f"-{i}of{n}")
     results: list[dict] = []
     left: list[str] = []
     for k, case in enumerate(cases):

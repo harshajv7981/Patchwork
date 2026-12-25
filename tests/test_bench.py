@@ -5,11 +5,12 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
 from build_history import negatives, split_diff  # noqa: E402
 from build_external import _info, files_in  # noqa: E402
-from check import regressions, summarize, verdict  # noqa: E402
+from check import regressions, results_file, summarize, verdict  # noqa: E402
 import bot  # noqa: E402
 import env  # noqa: E402
 import prove  # noqa: E402
@@ -121,13 +122,15 @@ class Pins(unittest.TestCase):
     def test_bugsinpy(self):
         import pins
         case = {"set": "bugsinpy", "repo": "x/proj", "pins": {"python": "3.7", "requirements": ["a==1", "b==2"],
-                                                              "setup": ["pip3 install cython", "python3 setup.py build_ext"]}}
+                                                              "setup": ["pip3 install cython", "python3 setup.py build_ext",
+                                                                        "python setup.py install"]}}
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "setup.py").write_text("")
             py, steps, runner = pins.bugsinpy_steps(case, Path(d))
         self.assertEqual((py, runner), ("3.7", "pytest"))
         self.assertIn("a==1\nb==2", steps[0]["cmd"])
-        self.assertEqual([s["cmd"] for s in steps[1:]], ["python -m pip install cython", "python setup.py build_ext"])
+        self.assertEqual([s["cmd"] for s in steps[1:]], ["python -m pip install cython", "python setup.py build_ext",
+                                                         "python setup.py develop"])  # linked to /work, not copied
 
     def test_prerelease_pin_falls_back_to_its_final_release(self):
         import os
@@ -180,10 +183,18 @@ class Pins(unittest.TestCase):
         self.assertEqual([s["name"] for s in steps], ["system libs", "mplsetup.cfg", "build deps", "project"])
         self.assertTrue(steps[0]["root"])
 
-    def test_no_generator_takes_every_place(self):
+    def test_runs_started_together_get_their_own_file(self):
+        with mock.patch("os.getpid", side_effect=[11, 12]):
+            a, b = results_file("hunt"), results_file("hunt", "-0of3")
+        self.assertRegex(a.name, r"^hunt-\d{8}T\d{6}Z-11\.json$")
+        self.assertRegex(b.name, r"Z-12-0of3\.json$")
+
+    def test_hunt_scoring_and_turns(self):
         spec = importlib.util.spec_from_file_location("bench_hunt", Path(prove.BENCH) / "hunt.py")
         bench_hunt = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(bench_hunt)
+        self.assertEqual([v for v in ("proven", "breaks_tests", "lint", "fails_after_fix", "flaky_after_fix", "error", None)
+                          if bench_hunt.hit({"gold": v})], ["proven", "breaks_tests", "lint"])
         cands = [SimpleNamespace(kind=k) for k in ["doctest"] * 2 + ["pbt"] * 3 + ["lens"] * 2]
         self.assertEqual([c.kind for c in bench_hunt.in_turn(cands)],
                          ["pbt", "lens", "pbt", "lens", "pbt", "doctest", "doctest"])

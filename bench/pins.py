@@ -130,6 +130,12 @@ def requirements(path: str, flags: str = "") -> str:
             f"|| echo \"PW_SKIP $l\"; done")
 
 
+def linked(cmd: str) -> str:
+    """`setup.py install` copies the project into the venv, so tests would run the copy and a fix to
+    /work would never reach them; `develop` links to /work instead."""
+    return cmd.replace("setup.py install", "setup.py develop")
+
+
 def bugsinpy_steps(case: dict, checkout: Path) -> tuple[str, list[dict], str]:
     pins = case["pins"]
     steps = []
@@ -144,7 +150,7 @@ def bugsinpy_steps(case: dict, checkout: Path) -> tuple[str, list[dict], str]:
     setup = [re.sub(r"^(pip3?|python3) ", lambda m: "python -m pip " if m.group(1).startswith("pip") else "python ", l)
              for l in pins["setup"]]
     for line in setup:
-        steps.append({"name": f"setup: {line[:60]}", "cmd": line})
+        steps.append({"name": f"setup: {line[:60]}", "cmd": linked(line)})
     if not any(re.search(r"setup\.py|pip install (-e )?\.", l) for l in setup) \
             and any((checkout / f).is_file() for f in ("setup.py", "pyproject.toml")):
         steps.append({"name": "project", "cmd": "python -m pip install -q --no-deps -e ."})
@@ -188,7 +194,7 @@ def swt_steps(case: dict, checkout: Path) -> tuple[str, list[dict], str]:
     # the checkout is a shallow fetch with no tags, so setuptools_scm would call the project
     # 0.1.dev1 and its own minversion checks (pytest's tox.ini) refuse to run; SWE-bench clones
     # whole histories, so give scm the release the spec is for
-    steps.append({"name": "install", "cmd": f"export SETUPTOOLS_SCM_PRETEND_VERSION={version}.0\n" + spec["install"]})
+    steps.append({"name": "install", "cmd": f"export SETUPTOOLS_SCM_PRETEND_VERSION={version}.0\n" + linked(spec["install"])})
     return spec["python"], steps, "django" if case["repo"] == "django/django" else "pytest"
 
 

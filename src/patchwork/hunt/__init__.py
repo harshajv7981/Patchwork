@@ -144,13 +144,19 @@ def feedback(results: dict[str, dict]) -> str:
     return "\n".join(lines)
 
 
+# a project's own assert helpers (pandas/_testing.py): every kind of bug fails in the same few functions
+ASSERT_HELPER = re.compile(r"(^|/)_?testing\.py:")
+
+
 def emit(ctx: Context, kind: str, qualname: str, source: str, results: dict[str, dict],
          evidence: dict, input_shape: str = "") -> list[Candidate]:
     """One Candidate per failing test in a file that ran once."""
     out = []
     for node, r in failing(results).items():
         test = node.split(".py::", 1)[-1]
-        where = qualname_at(ctx.checkout, r.get("frame")) or qualname  # the failing package function, if any
+        frame = r.get("frame") or ""
+        where = "" if ASSERT_HELPER.search(frame) else qualname_at(ctx.checkout, frame)
+        where = where or qualname  # the failing package function, if any
         # ponytail: a test that fails at its own assert with no known target is keyed by its test
         # file and name, which the model chose; two runs may name one bug twice and dedupe's search can't help.
         key = where or f"{kind}:{node}"
