@@ -95,6 +95,19 @@ class Fixing(unittest.TestCase):
                     mock.patch.object(fix.oracle, "prove", return_value=proven):
                 self.assertEqual(fix.fix(ctx, cand, "TP", "tests/test_pw.py")["verdict"], verdict, (kind, replies))
 
+    def test_a_slow_property_test_is_screened_on_fewer_examples(self):
+        from patchwork.hunt import new_file_patch, pbt
+        ran = []
+
+        def runs(image, files, targets, n, variant=None):
+            ran.append(files["tests/test_pw_x.py"])
+            return [{"t": {"outcome": "passed"}}] if b"max_examples=50," in ran[-1] else []
+        _, _, ctx = setup()
+        with mock.patch.object(fix.oracle, "pytest_runs", runs):
+            self.assertTrue(fix.green(ctx, new_file_patch("tests/test_pw_x.py", pbt.PROFILE), "", "tests/test_pw_x.py"))
+            self.assertFalse(fix.green(ctx, new_file_patch("tests/test_pw_x.py", "x = 1\n"), "", "tests/test_pw_x.py"))
+        self.assertEqual(len(ran), 3)  # a test with nothing to shorten isn't run twice
+
     def test_same_bug(self):
         _, _, ctx = setup()
         with mock.patch.object(fix, "green", side_effect=lambda c, t, patch, p: patch == "B"):

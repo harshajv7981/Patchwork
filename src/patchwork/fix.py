@@ -79,11 +79,14 @@ def to_patch(checkout: Path, reply: str) -> str | None:
 
 
 def green(ctx: Context, test_patch: str, fix_patch: str, test: str) -> bool:
+    """The test file passes with the fix. One that hits the time limit gets a second run on fewer examples."""
     try:
         files = oracle.overlay(ctx.checkout, [test_patch, fix_patch])
     except Exception:  # PatchError, or a diff git can't read
         return False
     runs = oracle.pytest_runs(ctx.image, files, [oracle.relpath(test, ctx.variant["cwd"])], 1, ctx.variant)
+    if not runs and oracle.fewer(test_patch) != test_patch:
+        return green(ctx, oracle.fewer(test_patch), fix_patch, test)
     return bool(runs and runs[0]) and all(r["outcome"] == "passed" for r in runs[0].values())
 
 

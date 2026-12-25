@@ -19,7 +19,9 @@ laid over /work inside each test container, so one image serves every run.
 5. Fix: may not touch test files; minimize.ddmin drops hunks the candidates don't need; then
    the candidates pass 3 of 3 with the minimal fix. A Hypothesis test can pass while the input it
    reported still fails: shrinking may end at another bug, one that random inputs rarely hit. So
-   that exact input is replayed too, and must pass (`example_still_fails`).
+   that exact input is replayed too, and must pass (`example_still_fails`). Such a test stops at
+   its first bad input before the fix and runs every example after it, so when it then hits the
+   time limit it is judged on FEWER examples plus that replay. No report even so is `no_report`.
 6. impact.check: tests covering the changed lines fail no more after the fix than before.
 7. minimize.lint: the repo's linter flags no line the fix adds.
 
@@ -48,6 +50,7 @@ RUNS, CONFIRM = 3, 7  # 3/3 per the plan, plus 7: a 1-in-3 flake then gets throu
 TEST_RAISES = {"AssertionError", "Failed", "ImageComparisonFailure"}  # what a test's own frame may raise (matplotlib's is an AssertionError)
 NEVER = {"ImportError", "ModuleNotFoundError", "NameError", "SyntaxError", "IndentationError"}
 RUN_TIMEOUT = 300
+FEWER = 50  # examples for a hunt/pbt.py test too slow for its 500
 
 
 def quote(s: str) -> str:
@@ -217,6 +220,11 @@ def replays(image: str, files: dict[str, bytes], cands: list[str], v: dict) -> t
     return out, ids
 
 
+def fewer(test_patch: str) -> str:
+    """`test_patch` with hunt/pbt.py's 500 examples cut to FEWER; unchanged when it has no such test."""
+    return test_patch.replace('register_profile("pw", max_examples=500,', f'register_profile("pw", max_examples={FEWER},')
+
+
 def django_label(target: str) -> str:
     """tests/app/tests.py::Class::test -> app.tests.Class.test (runtests.py's test label)."""
     path, _, inner = target.partition("::")
@@ -289,7 +297,11 @@ def node_id(a: dict, cwd: str = "") -> str:
         nid = path
     else:
         mod = re.sub(r"\.py$", "", path).replace("/", ".")
-        inner = cls[len(mod):].lstrip(".") if cls.startswith(mod) else ""
+        if not f"{cls}.".startswith(f"{mod}."):  # file= is where the code is: a decorator's or a base class's file
+            # shortcut: a class is known by its capital letter, pass the targets' paths in if a lowercase one turns up
+            mod = re.sub(r"(\.[A-Z]\w*)+$", "", cls)
+            path = mod.replace(".", "/") + ".py"
+        inner = cls[len(mod):].lstrip(".")
         nid = "::".join([path, *([*inner.split(".")] if inner else []), name])
     prefix = cwd.rstrip("/") + "/" if cwd else ""
     return nid[len(prefix):] if prefix and nid.startswith(prefix) else nid
@@ -414,12 +426,18 @@ def prove(image: str, checkout: Path, test_patch: str, fix_patch: str, *, varian
     examples, example_ids = replays(image, with_test, cands, v)
 
     def fails(pairs: list, n: int = 1) -> dict | None:
+        nonlocal test_patch
         try:
             files = overlay(checkout, [test_patch, minimize.join(pairs)])
         except PatchError:
             return {"verdict": "fails_after_fix"}
         rs = pytest_runs(image, files | examples, cands + example_ids, n, v)
-        if len(rs) != n or any(r.get(k, {}).get("outcome") != "passed" for r in rs for k in cands):
+        if len(rs) != n:
+            if len(example_ids) == len(cands) and fewer(test_patch) != test_patch:
+                test_patch, report["examples"] = fewer(test_patch), FEWER  # for every later run too
+                return fails(pairs, n)
+            return {"verdict": "no_report", "detail": "with the fix, pytest wrote no JUnit report (timeout or crash)"}
+        if any(r.get(k, {}).get("outcome") != "passed" for r in rs for k in cands):
             return {"verdict": "fails_after_fix"}
         for x in (r.get(k, {}) for r in rs for k in example_ids):
             if x.get("outcome") == "failure" and x["exc"] != "DidNotReproduce":
