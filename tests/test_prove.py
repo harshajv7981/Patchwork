@@ -4,6 +4,7 @@ is checked by `bench/prove.py` (the oracle set holds a real bug, a flake and err
 import base64
 import gzip
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -102,6 +103,18 @@ class Junit(unittest.TestCase):
 
     def test_cwd_prefix_stripped(self):
         self.assertIn("tests/test_x.py::test_y", oracle.parse_junit(JUNIT, cwd="pkg"))
+
+    def test_a_test_whose_code_is_in_another_file_keeps_its_own_id(self):
+        """file= is where the function's code is: a decorator's file (Matplotlib's check_figures_equal) or
+        a base class's (Luigi's shared target tests). pytest can only run the id classname= holds."""
+        for file, classname, name, cwd, want in (
+                ("lib/matplotlib/testing/decorators.py", "lib.matplotlib.tests.test_axes", "test_lines[png]", "",
+                 "lib/matplotlib/tests/test_axes.py::test_lines[png]"),
+                ("test/target_test.py", "test.file_test.LocalTargetTest", "test_move", "",
+                 "test/file_test.py::LocalTargetTest::test_move"),
+                ("test/test_a.py", "test.test_ab.TestB", "test_x", "", "test/test_ab.py::TestB::test_x"),
+                ("pkg/test/base.py", "pkg.test.test_a.TestA", "test_x", "pkg", "test/test_a.py::TestA::test_x")):
+            self.assertEqual(oracle.node_id({"file": file, "classname": classname, "name": name}, cwd), want)
 
     def test_garbage(self):
         self.assertEqual(oracle.parse_junit("not xml"), {})
@@ -258,6 +271,64 @@ class ReportedExample(unittest.TestCase):
         rep, ran = self.prove("KeyError", printed="")
         self.assertEqual(rep["verdict"], "proven")
         self.assertEqual(ran[-1][1], [self.TEST])
+
+
+class SlowAfterFix(unittest.TestCase):
+    """A property test that stops at its first bad input is quick before a fix and runs all its examples after."""
+    CASE, TEST, CALL = ReportedExample.CASE, ReportedExample.TEST, ReportedExample.CALL
+
+    def prove(self, printed=CALL, slowest=50, replayed="DidNotReproduce"):
+        """prove() where runs with the fix and more than `slowest` examples write no report."""
+        ran = []
+
+        def runs(image, files, targets, n, variant=None, timeout=0):
+            examples = int(re.search(rb"max_examples=(\d+)", files.get("tests/test_pw_fare.py", b"max_examples=0")).group(1))
+            fixed = b"return km\n" in files.get("calc/fares.py", b"")
+            ran.append((fixed, examples, n))
+            if fixed and examples > slowest:
+                return []
+            red = {"outcome": "failure", "exc": "KeyError", "frame": "calc/fares.py:4", "text": "KeyError: 12345"}
+            return [{t if "::" in t else self.TEST: red | {"exc": replayed} if "replay" in t
+                     else {"outcome": "passed"} if fixed else red for t in targets}] * n
+        with mock.patch.object(oracle, "pytest_runs", runs), \
+                mock.patch.object(oracle, "exec_script", lambda *a, **k: (1, printed)), \
+                mock.patch.object(impact, "check", return_value={"ok": True}) as checked, \
+                mock.patch.object(minimize, "lint", return_value={"new": []}):
+            rep = oracle.prove("img", checkout(self.CASE["files"]), self.CASE["test_patch"], self.CASE["fix_patch"],
+                               tools_image="img")
+        return rep, ran, checked
+
+    def test_it_is_judged_on_fewer_examples(self):
+        rep, ran, checked = self.prove()
+        self.assertEqual((rep["verdict"], rep["examples"]), ("proven", 50))
+        self.assertEqual([r for r in ran if r[0]], [(True, 500, 1), (True, 50, 1), (True, 50, 3)])  # one time-out, not four
+        self.assertEqual({e for fixed, e, _ in ran if not fixed and e}, {500})  # the bug is still shown in full
+        self.assertIn("max_examples=50,", checked.call_args.args[2])
+
+    def test_the_reported_input_must_still_pass(self):
+        self.assertEqual(self.prove(replayed="KeyError")[0]["verdict"], "example_still_fails")
+
+    def test_without_that_input_fewer_examples_prove_nothing(self):
+        rep, ran, _ = self.prove(printed="")
+        self.assertEqual(rep["verdict"], "no_report")  # not fails_after_fix: nothing failed
+        self.assertEqual([r for r in ran if r[0]], [(True, 500, 1)])
+
+    def test_a_hang_is_not_proven(self):
+        rep, ran, _ = self.prove(slowest=0)
+        self.assertEqual(rep["verdict"], "no_report")
+        self.assertIn("with the fix", rep["detail"])
+
+    def test_a_fast_test_keeps_all_its_examples(self):
+        rep, ran, _ = self.prove(slowest=500)
+        self.assertEqual((rep["verdict"], "examples" in rep), ("proven", False))
+        self.assertEqual({e for fixed, e, _ in ran if fixed}, {500})
+
+    def test_fewer_knows_the_hunts_own_profile(self):
+        from patchwork.hunt import new_file_patch, pbt
+        patch = new_file_patch("tests/test_pw_x.py", pbt.PROFILE)
+        self.assertEqual(oracle.fewer(patch), patch.replace("=500", "=50"))
+        self.assertNotEqual(oracle.fewer(patch), patch)
+        self.assertEqual(oracle.fewer(REAL["test_patch"]), REAL["test_patch"])
 
 
 class Overlay(unittest.TestCase):
