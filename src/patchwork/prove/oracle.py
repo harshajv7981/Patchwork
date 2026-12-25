@@ -17,7 +17,9 @@ laid over /work inside each test container, so one image serves every run.
    Failed, as in `pytest.raises` DID NOT RAISE), or test code compiling or running Python the
    package generated, when that code is what broke. A declared exception type narrows that.
 5. Fix: may not touch test files; minimize.ddmin drops hunks the candidates don't need; then
-   the candidates pass 3 of 3 with the minimal fix.
+   the candidates pass 3 of 3 with the minimal fix. A Hypothesis test can pass while the input it
+   reported still fails: shrinking may end at another bug, one that random inputs rarely hit. So
+   that exact input is replayed too, and must pass (`example_still_fails`).
 6. impact.check: tests covering the changed lines fail no more after the fix than before.
 7. minimize.lint: the repo's linter flags no line the fix adds.
 
@@ -183,6 +185,36 @@ def pytest_runs(image: str, files: dict[str, bytes], targets: list[str], n: int,
         got = [parse_junit(x, v["cwd"]) for x in re.findall(r"PW_JUNIT\n(.*?)\nPW_END", out, re.S) if x.strip()]
         runs = got if runs is None else [a | b for a, b in zip(runs, got)]
     return runs or []
+
+
+EXAMPLE = PRELUDE + r"""
+cd "/work/$1"; t=$2; shift 2
+timeout "$t" python -m pytest -q -p no:cacheprovider -p no:randomly --tb=native "$@" "${IDS[@]}" 2>&1 \
+  | grep -ao "reproduce_failure('[^']*', b'[^']*')" | tail -1
+"""
+
+
+def replays(image: str, files: dict[str, bytes], cands: list[str], v: dict) -> tuple[dict[str, bytes], list[str]]:
+    """For each candidate from hunt/pbt.py, a copy of its test file that runs only the input Hypothesis
+    reported: (files, node ids). Such a test raises DidNotReproduce once that input passes.
+    shortcut: no replay under Django's runner or without pbt's profile, the test alone decides there."""
+    out, ids = {}, []
+    for i, k in enumerate(cands if v.get("runner") != "django" else []):
+        path, _, inner = k.partition("::")
+        path = os.path.normpath(os.path.join(v["cwd"], path))
+        text = files.get(path, b"").decode(errors="replace")
+        loud = text.replace("report_multiple_bugs=False)", "report_multiple_bugs=False, print_blob=True)", 1)
+        if loud == text:
+            continue
+        _, said = exec_script(image, EXAMPLE, files | {path: loud.encode()}, [k],
+                              [v["cwd"], str(RUN_TIMEOUT), *v["args"]], timeout=RUN_TIMEOUT + 60)
+        call = re.search(r"reproduce_failure\('[^']*', b'[^']*'\)", said)
+        if call:
+            test = inner.split("[")[0].replace("::", ".")
+            copy = str(Path(path).with_name(f"test_pw_replay_{i}.py"))
+            out[copy] = f"{text}\n\nimport hypothesis as _pw_h\n{test} = _pw_h.{call.group()}({test})\n".encode()
+            ids.append(f"{relpath(copy, v['cwd'])}::{inner}")
+    return out, ids
 
 
 def django_label(target: str) -> str:
@@ -379,17 +411,29 @@ def prove(image: str, checkout: Path, test_patch: str, fix_patch: str, *, varian
     if edits_tests:
         return done("fix_edits_tests", detail=", ".join(edits_tests))
 
-    def green(pairs: list, n: int = 1) -> bool:
+    examples, example_ids = replays(image, with_test, cands, v)
+
+    def fails(pairs: list, n: int = 1) -> dict | None:
         try:
             files = overlay(checkout, [test_patch, minimize.join(pairs)])
         except PatchError:
-            return False
-        rs = pytest_runs(image, files, cands, n, v)
-        return len(rs) == n and all(r.get(k, {}).get("outcome") == "passed" for r in rs for k in cands)
+            return {"verdict": "fails_after_fix"}
+        rs = pytest_runs(image, files | examples, cands + example_ids, n, v)
+        if len(rs) != n or any(r.get(k, {}).get("outcome") != "passed" for r in rs for k in cands):
+            return {"verdict": "fails_after_fix"}
+        for x in (r.get(k, {}) for r in rs for k in example_ids):
+            if x.get("outcome") == "failure" and x["exc"] != "DidNotReproduce":
+                return {"verdict": "example_still_fails",
+                        "detail": f"the test passes, but the input it reported still fails: {x['text'][-330:]}"}
+        return None
+
+    def green(pairs: list, n: int = 1) -> bool:
+        return fails(pairs, n) is None
 
     pairs = minimize.hunks(fix_patch)
-    if not green(pairs):
-        return done("fails_after_fix")
+    why = fails(pairs)
+    if why:
+        return done(**why)
     small = minimize.ddmin(pairs, green) if len(pairs) > 1 else pairs
     report["hunks"] = {"total": len(pairs), "kept": len(small)}
     if not green(small, runs):

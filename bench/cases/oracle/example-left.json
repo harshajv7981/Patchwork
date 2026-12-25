@@ -1,0 +1,20 @@
+{
+ "id": "example-left",
+ "repo": "synthetic/example",
+ "files": {
+  "pyproject.toml": "[project]\nname = \"calc\"\nversion = \"0.1.0\"\nrequires-python = \">=3.10\"\n\n[project.optional-dependencies]\ntest = [\"pytest\", \"hypothesis\"]\n\n[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n",
+  "calc/__init__.py": "",
+  "calc/core.py": "import random\n\n\ndef mean(xs):\n    \"\"\"The arithmetic mean of a non-empty list.\"\"\"\n    return sum(xs) / (len(xs) - 1)\n\n\ndef roll():\n    \"\"\"A random number in [0, 1).\"\"\"\n    return random.random()\n\n\ndef clamp(x, lo, hi):\n    \"\"\"x limited to [lo, hi].\"\"\"\n    return max(lo, min(x, hi))\n",
+  "tests/__init__.py": "",
+  "tests/test_core.py": "from calc.core import clamp\n\n\ndef test_clamp():\n    assert clamp(5, 0, 3) == 3\n    assert clamp(-1, 0, 3) == 0\n",
+  "calc/fares.py": "FAR = 123 * 100 + 45  # not a literal: Hypothesis tries the numbers it reads in the source\n\n\ndef fare(km):\n    \"\"\"The fare for a trip of `km` kilometres: never negative.\"\"\"\n    if km == FAR:\n        raise KeyError(km)\n    return -1 if km > FAR else km\n"
+ },
+ "test_files": [
+  "tests/test_core.py"
+ ],
+ "test_patch": "diff --git a/tests/test_pw_fare.py b/tests/test_pw_fare.py\nnew file mode 100644\n--- /dev/null\n+++ b/tests/test_pw_fare.py\n@@ -0,0 +1,13 @@\n+from hypothesis import HealthCheck, settings as _pw_settings\n+_pw_settings.register_profile(\"pw\", max_examples=500, deadline=None, derandomize=True, database=None,\n+                              suppress_health_check=list(HealthCheck), report_multiple_bugs=False)\n+_pw_settings.load_profile(\"pw\")\n+from hypothesis import given, strategies as st\n+\n+from calc.fares import fare\n+\n+\n+class TestFare:\n+    @given(st.integers(0, 2**64))\n+    def test_never_negative(self, km):\n+        assert fare(km) >= 0\n",
+ "fix_patch": "diff --git a/calc/fares.py b/calc/fares.py\n--- a/calc/fares.py\n+++ b/calc/fares.py\n@@ -5,4 +5,4 @@\n     \"\"\"The fare for a trip of `km` kilometres: never negative.\"\"\"\n     if km == FAR:\n         raise KeyError(km)\n-    return -1 if km > FAR else km\n+    return km\n",
+ "expect": "example_still_fails",
+ "trials": 1,
+ "note": "Almost every random km hits the negative fare, but shrinking ends at 12345, a second bug. The fix is for the first one only: the test passes again and the input it reported still crashes."
+}
