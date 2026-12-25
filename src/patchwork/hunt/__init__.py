@@ -225,20 +225,18 @@ def converse(ctx: Context, kind: str, prompt: str, prompt_hash: str, qualname: s
 
 
 def run(ctx: Context, generators: list) -> list[Candidate]:
-    """Every generator in order over the scope. A generator that crashes costs its candidates, not
-    the hunt; UsageLimit stops the hunt (the caller resumes after the reset)."""
+    """Every generator in order over the scope. A generator that crashes keeps what it had yielded and
+    doesn't end the hunt; UsageLimit stops the hunt (the caller resumes after the reset)."""
     from patchwork.env.agent import UsageLimit
     seen: dict[str, Candidate] = {}
     for gen in generators:
         try:
-            found = gen.hunt(ctx)
+            for c in gen.hunt(ctx):
+                seen.setdefault(c.fp, c)
         except UsageLimit:
             raise
         except Exception as e:  # one generator's failure must not end the portfolio
-            found = []
             ctx.budget.setdefault("errors", []).append(f"{gen.__name__}: {type(e).__name__}: {e}"[:300])
-        for c in found:
-            seen.setdefault(c.fp, c)
     return list(seen.values())
 
 
