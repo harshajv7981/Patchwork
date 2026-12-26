@@ -1,7 +1,7 @@
 """The bot's bug-hunter lens, kept as one generator of four. It now has to return a failing test,
 not a narrative: the model reads the scope's source and replies with a pytest file, the sandbox
-runs it once, and only tests that fail become candidates. All of it is then read a second time with
-the same prompt: a read finds a given bug only some of the time, whatever else it reports.
+runs it once, and only tests that fail become candidates. Each piece is then read again, told the
+bugs already found in it: left alone, every read stops at the same easy ones.
 
 With ctx.issue set (a bug report, as in SWT-bench) the same lens writes a reproduction test for
 that report instead, reading the files most similar to the report (BM25 over the repo's .py files,
@@ -18,8 +18,8 @@ from typing import Iterator
 from patchwork.hunt import Candidate, Context, converse
 from patchwork.prove import oracle
 
-BATCH = 60_000  # characters of source per model call
-ENOUGH = 6  # different findings after which nothing is read again; bench/hunt.py proves 12 a case, from all generators
+BATCH = 20_000  # characters of source per model call
+READS = 3  # of one piece
 RETRIEVE = 100_000  # ~27k tokens
 RUNNER_NOTE = {"django": (
     "This project's tests run with Django's own runner (tests/runtests.py), not pytest: write the test "
@@ -49,7 +49,7 @@ def chunks(text: str, limit: int) -> list[str]:
     return out + [head + text[a:]]
 
 
-def batches(checkout: Path, files: list[str], limit: int = BATCH, most: int = 8) -> list[str]:
+def batches(checkout: Path, files: list[str], limit: int = BATCH, most: int = 24) -> list[str]:
     out, cur = [], ""
     for rel in files:
         try:
@@ -111,17 +111,21 @@ def hunt(ctx: Context) -> Iterator[Candidate]:
                                test_dir=ctx.test_dir or ".", runner_note=RUNNER_NOTE.get(ctx.variant.get("runner", ""), ""))
         yield from converse(ctx, "issue", prompt, h, "", "issue", {"files": files})
         return
-    reads, seen = [], set()
+    pieces = []
     files = [f for f in ctx.scope if f.endswith(".py") and not oracle.is_test_code(f)]
     for i, src in enumerate(batches(ctx.checkout, files)):
         prompt, h = llm.render("hunt_lens", repo=ctx.repo, sources=src, test_dir=ctx.test_dir or ".")
         evidence = {"files": re.findall(r'<file path="(.*?)">', src)}
-        found = converse(ctx, "lens", prompt, h, "", f"lens{i}", evidence)
-        yield from found
-        reads.append((prompt, h, evidence))
-        seen |= {c.fp for c in found}
-    for i, (prompt, h, evidence) in enumerate(reads):
-        if len(seen) < ENOUGH:
-            found = converse(ctx, "lens", prompt, h, "", f"lens{i}_again", evidence)
+        pieces.append((i, prompt, h, evidence, []))
+    for n in range(READS):  # every piece's first read before any second
+        going = []
+        for i, prompt, h, evidence, known in pieces:
+            again = ""
+            if known:
+                again, h = llm.render("hunt_lens_again", found="\n\n".join(c.check_source for c in known))
+            found = converse(ctx, "lens", prompt + again, h, "", f"lens{i}_{n + 1}" if n else f"lens{i}", evidence)
             yield from found
-            seen |= {c.fp for c in found}
+            new = [c for c in found if c.fp not in {k.fp for k in known}]
+            if new or n == 0:  # a first read that finds nothing gets one more
+                going.append((i, prompt, h, evidence, known + new))
+        pieces = going
