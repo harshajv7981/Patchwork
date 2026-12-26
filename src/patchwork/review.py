@@ -69,7 +69,7 @@ def judge(ctx: Context, name: str, cand: Candidate, fixed: dict, use: str) -> di
     from patchwork import llm
     prompt, h = llm.render(name, repo=ctx.repo, target=cand.target_qualname or "(unknown)", test=cand.check_source,
                            output=(cand.evidence.get("output") or "")[-3000:], fix=fixed["fix_patch"], usage=use,
-                           context=fixer.sources(ctx, fixer.localize(ctx, cand)))
+                           context=fixer.sources(ctx, fixer.shown(ctx, cand)))
     reply = llm.json_reply(llm.ask(ctx.llm, prompt, stage=f"review.{name}", tier="mid", fp=cand.fp,
                                    prompt_name=name, prompt_hash=h)) or {}
     v = str(reply.get("verdict", "")).upper() if isinstance(reply, dict) else ""

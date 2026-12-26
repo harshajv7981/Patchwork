@@ -30,6 +30,13 @@ UNIT = re.compile(r"(?m)^(?: {4}|\t)?(?:@.*\n[ \t]*)*(?:async def|def|class)\b")
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
 
 
+def place(text: str, a: int) -> str:
+    """The comment that opens a piece of `text` cut at `a`: its first line and the class it continues."""
+    tops = re.findall(r"(?m)^(?:async def|def|class)\b.*", text[:a])
+    inside = f", in `{tops[-1]}`" if text[a:a + 1].isspace() and tops and tops[-1].startswith("class") else ""
+    return f"# ... continued from line {text.count(chr(10), 0, a) + 1}{inside}\n"
+
+
 def chunks(text: str, limit: int) -> list[str]:
     """`text` in pieces of about `limit` characters, cut between definitions where there is one. A later
     piece opens with a comment naming its first line and the class it continues."""
@@ -38,11 +45,7 @@ def chunks(text: str, limit: int) -> list[str]:
         b = max((s for s in starts if a < s <= a + limit), default=0) or text.rfind("\n", a, a + limit) + 1 or a + limit
         out.append(head + text[a:b])
         a = b
-        head = f"# ... continued from line {text.count(chr(10), 0, a) + 1}"
-        tops = re.findall(r"(?m)^(?:async def|def|class)\b.*", text[:a])
-        if text[a].isspace() and tops and tops[-1].startswith("class"):
-            head += f", in `{tops[-1]}`"
-        head += "\n"
+        head = place(text, a)
     return out + [head + text[a:]]
 
 
@@ -63,15 +66,21 @@ def batches(checkout: Path, files: list[str], limit: int = BATCH, most: int = 8)
     return (out + [cur] if cur else out)[:most]
 
 
-def bm25(checkout: Path, query: str, k1: float = 1.2, b: float = 0.75) -> list[str]:
-    """Repo .py files (tests excluded) ranked by BM25 against `query`."""
+def bm25(checkout: Path, query: str) -> list[str]:
+    """Repo .py files (tests excluded) ranked against `query`."""
     root = Path(checkout)
     docs = {}
     for p in root.rglob("*.py"):
         rel = str(p.relative_to(root))
         if ".git" in p.parts or oracle.is_test_code(rel):
             continue
-        docs[rel] = Counter(w.lower() for w in WORD.findall(p.read_text(errors="replace") + " " + rel))
+        docs[rel] = p.read_text(errors="replace") + " " + rel
+    return rank(docs, query)
+
+
+def rank(texts: dict, query: str, k1: float = 1.2, b: float = 0.75) -> list:
+    """The keys of `texts`, ranked by BM25 against `query`."""
+    docs = {key: Counter(w.lower() for w in WORD.findall(text)) for key, text in texts.items()}
     if not docs:
         return []
     avg = sum(sum(c.values()) for c in docs.values()) / len(docs)

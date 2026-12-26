@@ -20,9 +20,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from patchwork.hunt import Candidate, Context
+from patchwork.hunt.llm_lens import UNIT, place, rank
 from patchwork.prove import minimize, oracle
 
-PATCHES, ROUNDS, AROUND, MAX_FILE = 3, 3, 60, 40_000
+PATCHES, ROUNDS, MAX_FILE = 3, 3, 60_000
 EDIT = re.compile(r"<<<<<<< SEARCH[ \t]+(\S+)[ \t]*\n(.*?)\n?=======[ \t]*\n(.*?)\n?>>>>>>> REPLACE", re.S)
 
 
@@ -45,26 +46,68 @@ def localize(ctx: Context, cand: Candidate) -> list[str]:
     return out or [f for f in ctx.scope if f.endswith(".py")][:2]
 
 
-def sources(ctx: Context, files: list[str]) -> str:
+def excerpt(text: str, query: str, lines: list[int]) -> list[tuple[int, int]]:
+    """The spans of `text` to show: all of it, or up to MAX_FILE characters of its definitions, those
+    holding `lines` first and then the ones most like `query`."""
+    if len(text) <= MAX_FILE:
+        return [(0, len(text))]
+    cuts = sorted({0, len(text)} | {m.start() for m in UNIT.finditer(text)})
+    at = [sum(map(len, text.splitlines(True)[:n - 1])) for n in lines]
+    units, cls = {}, ""
+    for a, b in zip(cuts, cuts[1:]):
+        if not text[a].isspace():
+            cls = text[a:b].split("\n", 1)[0]
+        units[a, b] = text[a:b] + " " + cls
+    room, spans = MAX_FILE, []
+    for a, b in sorted(rank(units, query), key=lambda u: not any(u[0] <= p < u[1] for p in at)):
+        if b - a <= room or not spans:  # shortcut: of one definition over MAX_FILE only the start is shown
+            spans.append((a, min(b, a + room)))
+            room -= b - a
+    out: list[tuple[int, int]] = []
+    for a, b in sorted(spans):
+        if out and out[-1][1] == a:
+            a = out.pop()[0]
+        out.append((a, b))
+    return out
+
+
+def shown(ctx: Context, cand: Candidate) -> dict[str, list[tuple[int, int]]]:
+    """The files a fix most likely belongs in, and the spans of each that the model gets to see."""
+    output = f"{cand.evidence.get('frame') or ''}\n{cand.evidence.get('output') or ''}"
+    query = f"{cand.target_qualname} {cand.check_source} {output}"
+    return {f: excerpt((ctx.checkout / f).read_text(errors="replace"), query,
+                       [int(n) for n in re.findall(re.escape(f) + r":(\d+)", output)])
+            for f in localize(ctx, cand)}
+
+
+def sources(ctx: Context, spans: dict[str, list[tuple[int, int]]]) -> str:
     parts = []
-    for f in files:
+    for f, cut in spans.items():
         text = (ctx.checkout / f).read_text(errors="replace")
-        parts.append(f'<file path="{f}">\n{text[:MAX_FILE]}\n</file>')
+        body = "".join((place(text, a) if a else "") + text[a:b] for a, b in cut)
+        parts.append(f'<file path="{f}">\n{body}\n</file>')
     return "\n\n".join(parts)
 
 
-def to_patch(checkout: Path, reply: str) -> str | None:
+def to_patch(checkout: Path, reply: str, spans: dict[str, list[tuple[int, int]]] | None = None) -> str | None:
     """A git diff from the reply's search/replace edits, or None if one doesn't apply (an edit
-    to test code, a missing file, a SEARCH text that isn't in the file exactly once)."""
+    to test code, a missing file, a SEARCH text that isn't in the file exactly once). A text that
+    is there more than once, but once in the `spans` the model was shown, is edited there."""
     files: dict[str, str] = {}
+    spans = dict(spans or {})
     for path, old, new in EDIT.findall(reply):
         path = path.strip("`\"'")
         if oracle.is_test_code(path) or ".." in Path(path).parts or not (checkout / path).is_file():
             return None
         text = files.get(path, (checkout / path).read_text(errors="replace"))
-        if text.count(old) != 1:
+        at = [m.start() for m in re.finditer(re.escape(old), text)]
+        if len(at) > 1:
+            at = [p for p in at if any(a <= p and p + len(old) <= b for a, b in spans.get(path, []))]
+        if len(at) != 1:
             return None
-        files[path] = text.replace(old, new, 1)
+        files[path] = text[:at[0]] + new + text[at[0] + len(old):]
+        moved = len(new) - len(old)  # the spans after this edit, and the end of the one it is in
+        spans[path] = [(a + moved * (a > at[0]), b + moved * (b > at[0])) for a, b in spans.get(path, [])]
     if not files:
         return None
     out = []
@@ -117,9 +160,9 @@ def same_bug(ctx: Context, test_patch: str, test_path: str, fixes: dict[str, str
 
 def fix(ctx: Context, cand: Candidate, test_patch: str, test_path: str, notes: str = "") -> dict:
     from patchwork import llm
-    files = localize(ctx, cand)
+    spans = shown(ctx, cand)
     prompt, h = llm.render("fix", repo=ctx.repo, test=cand.check_source, test_path=test_path,
-                           output=(cand.evidence.get("output") or "")[-3000:], sources=sources(ctx, files))
+                           output=(cand.evidence.get("output") or "")[-3000:], sources=sources(ctx, spans))
     history = f"\n\nA reviewer asked for changes to the last fix:\n{notes}" if notes else ""
     tried: list[dict] = []
     seen: set[str] = set()  # the same patch twice is proven once
@@ -132,7 +175,7 @@ def fix(ctx: Context, cand: Candidate, test_patch: str, test_path: str, notes: s
             replies = list(pool.map(ask, range(PATCHES)))
         why = []
         for reply in replies:
-            patch = to_patch(ctx.checkout, reply)
+            patch = to_patch(ctx.checkout, reply, spans)
             if patch is None:
                 tried.append({"round": rnd, "verdict": "unusable"})
                 why.append("edits that didn't apply (SEARCH text not found exactly once, or a test file)")
