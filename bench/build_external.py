@@ -2,7 +2,7 @@
 """Sample public benchmark bugs into bench cases (same shape as build_history.py's).
 
   build_external.py swt_lite    # 50 of SWT-bench Lite's 276 instances (HuggingFace)
-  build_external.py bugsinpy    # 30 of BugsInPy's bugs (GitHub)
+  build_external.py bugsinpy    # 30 of BugsInPy's bugs (GitHub), less the UNFAIR ones
   build_external.py pins        # add each BugsInPy case's pinned Python, packages and setup
   build_external.py repatch     # re-split each BugsInPy case's buggy..fixed diff with git
 
@@ -30,6 +30,12 @@ BENCH = Path(__file__).resolve().parent
 SWT = "https://datasets-server.huggingface.co/rows?dataset=eth-sri/SWT-bench_Lite_bm25_27k_zsb&config=default&split=test"
 BUGSINPY = "soarsmu/BugsInPy"
 SIZES = {"swt_lite": 50, "bugsinpy": 30}
+UNFAIR = {  # sampled, then dropped and not replaced: a correct finder can't pass them
+    "matplotlib-15": "the fix adds a `base` option and leaves the default behaviour as it was",
+    "scrapy-23": "fails on Python 3 only; that Scrapy supported Python 2.7 only",
+    "scrapy-24": "fails on Python 3 only; that Scrapy supported Python 2.7 only",
+    "youtube-dl-21": "bytes input is new; the tests before the fix expect None for non-text input",
+}
 
 
 def files_in(patch: str) -> list[str]:
@@ -123,7 +129,7 @@ def bugsinpy() -> list[dict]:
                       # BugsInPy names the test files to run; the sandbox takes pytest-named ones only
                       "test_files": [f for f in wanted if is_test_file(f) and f in files_in(test_patch)],
                       "pins": bugsinpy_pins(f"{project}-{number}")})
-    return cases
+    return [c for c in cases if c["id"] not in UNFAIR]
 
 
 def add_pins() -> None:
