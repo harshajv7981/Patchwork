@@ -46,7 +46,7 @@ from patchwork.prove import minimize, oracle
 SETS = ("bugsinpy", "swt_lite")
 GENERATORS = {"bugsinpy": [doctest, pbt, static, llm_lens], "swt_lite": [llm_lens]}
 SWT = "https://datasets-server.huggingface.co/rows?dataset=eth-sri/SWT-bench_Lite_bm25_27k_zsb&config=default&split=test"
-REPRODUCE = 12  # candidates per case that go to the oracle; the rest are counted, not proven
+REPRODUCE = 12  # candidates per case that go on to be fixed; the rest are counted, not proven. --stage hunt proves all
 
 
 def issues() -> dict[str, str]:
@@ -112,7 +112,7 @@ def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
                 "by_kind": {k: sum(c.kind == k for c in cands) for k in sorted({c.kind for c in cands})},
                 "errors": ctx.budget.get("errors", []), "static": ctx.budget.get("static", {})})
         samples, fixes = [], {}  # fixes: fp -> patch of each proven and passed finding
-        for c in in_turn(cands)[:REPRODUCE]:
+        for c in in_turn(cands)[:REPRODUCE if stage == "fix" else None]:
             rep = hunt.reproduce(ctx, c)
             s = {"case": case["id"], "kind": c.kind, "fp": c.fp, "target": c.target_qualname,
                  "verdict": rep["verdict"], "exc": c.evidence.get("exc"), "frame": c.evidence.get("frame"),

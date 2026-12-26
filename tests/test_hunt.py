@@ -207,12 +207,12 @@ class Generators(unittest.TestCase):
         self.assertEqual(hunt.emit(ctx(root), "pbt", "pkg.core.f", source, {"tests/t.py::test_a": failed}, {})[0].target_qualname,
                          "pkg.core.f")
 
-    def test_lens_reads_everything_twice(self):
+    def test_lens_reads_on_past_the_bugs_it_found(self):
         reply = "```python\ndef test_empty():\n    assert 0  # {}\n```"
 
         def lens(replies, files=1, frame=None):
             """The candidates and prompts of a hunt whose model gives `replies` in turn; an exception is raised."""
-            root = checkout({f"{n}.py": "#" * 59_990 for n in "abcdefgh"[:files]})
+            root = checkout({f"{n}.py": "#" * 19_900 for n in "abcdefgh"[:files]})
             prompts, replies = [], iter(replies)
 
             def llm(prompt, **k):
@@ -227,21 +227,26 @@ class Generators(unittest.TestCase):
                     f"{path}::test_empty": {"outcome": "failure", "exc": "AssertionError", "frame": frame or f"{path}:2"}}):
                 return hunt.run(c, [llm_lens]), prompts, c.budget.get("errors", [])
 
-        # two files, two reads each, one test name: four bugs, every file's first read before any second
-        found, prompts, _ = lens([reply.format(n) for n in ("a1", "b1", "a2", "b2")], files=2)
-        self.assertEqual([re.search(r"# (..)", c.check_source)[1] for c in found], ["a1", "b1", "a2", "b2"])
-        self.assertEqual(prompts[2:], prompts[:2])  # the second read is a fresh one: it isn't told what the first found
-        self.assertNotEqual(prompts[0], prompts[1])
-        # a first read that finds nothing doesn't end it
-        self.assertEqual([len(x) for x in lens(["NO_BUG", reply])], [1, 2, 0])
-        self.assertEqual([len(x) for x in lens(["NO_BUG", "NO_BUG"])], [0, 2, 0])
-        # a second read that finds nothing or crashes costs only itself
-        self.assertEqual([len(x) for x in lens([reply, "NO_BUG"])], [1, 2, 0])
-        self.assertEqual([len(x) for x in lens([reply, OSError("docker is gone")])], [1, 2, 1])
-        # no second read past ENOUGH findings, and a bug both reads found counts once
-        self.assertEqual([len(x) for x in lens([reply] * 9, files=5)], [6, 6, 0])
-        self.assertEqual([len(x) for x in lens([reply] * 9, files=7)], [7, 7, 0])
-        self.assertEqual([len(x) for x in lens([reply] * 9, files=4, frame="pkg.py:1")], [1, 8, 0])
+        def shape(got):
+            return [len(x) for x in got]
+
+        # two pieces, three reads each, one test name: six bugs, every piece's first read before any second
+        found, prompts, _ = lens([reply.format(n) for n in ("a1", "b1", "a2", "b2", "a3", "b3")], files=2)
+        self.assertEqual([re.search(r"# (..)", c.check_source)[1] for c in found], ["a1", "b1", "a2", "b2", "a3", "b3"])
+        self.assertNotIn("# a1", prompts[1])
+        # a later read is told every bug found so far in its own piece, and only those
+        self.assertTrue(prompts[4].startswith(prompts[0]))
+        self.assertEqual([n for n in ("a1", "a2", "b1", "b2") if f"# {n}" in prompts[4]], ["a1", "a2"])
+        # a first read that finds nothing gets one more, the same one; nothing twice ends it
+        found, prompts, _ = lens(["NO_BUG", reply, "NO_BUG"])
+        self.assertEqual((len(found), len(prompts), prompts[0] == prompts[1]), (1, 3, True))
+        self.assertEqual(shape(lens(["NO_BUG", "NO_BUG"])), [0, 2, 0])
+        # a later read that finds nothing, or only a known bug, ends it; one that crashes keeps the rest
+        self.assertEqual(shape(lens([reply, "NO_BUG"])), [1, 2, 0])
+        self.assertEqual(shape(lens([reply] * 9, frame="pkg.py:1")), [1, 2, 0])
+        self.assertEqual(shape(lens([reply, OSError("docker is gone")])), [1, 2, 1])
+        # many bugs in one piece don't stop the reads of another
+        self.assertEqual(shape(lens([reply] * 24, files=8)), [24, 24, 0])
 
     def test_pbt_shape(self):
         text = "Falsifying example: test_p(\n    xs=[0, ''],\n    n=3,\n)\n"
