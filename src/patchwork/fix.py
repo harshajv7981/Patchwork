@@ -23,12 +23,13 @@ from patchwork.hunt import Candidate, Context
 from patchwork.hunt.llm_lens import UNIT, place, rank
 from patchwork.prove import minimize, oracle
 
-PATCHES, ROUNDS, MAX_FILE = 3, 3, 60_000
+PATCHES, ROUNDS, MAX_SHOWN = 3, 3, 60_000
 EDIT = re.compile(r"<<<<<<< SEARCH[ \t]+(\S+)[ \t]*\n(.*?)\n?=======[ \t]*\n(.*?)\n?>>>>>>> REPLACE", re.S)
 
 
 def localize(ctx: Context, cand: Candidate) -> list[str]:
-    """Package files the fix most likely belongs in: the failing frame's file, then the target's."""
+    """Package files the fix most likely belongs in: the failing frame's file, then the target's, then
+    those the lens was reading, since a bug can fail far from where it is."""
     out = []
     frame = (cand.evidence.get("frame") or "").rsplit(":", 1)[0]
     if frame and not oracle.is_test_code(frame):
@@ -43,13 +44,15 @@ def localize(ctx: Context, cand: Candidate) -> list[str]:
         else:
             continue
         break
+    if cand.kind == "lens":
+        out += [f for f in cand.evidence.get("files", []) if f not in out]
     return out or [f for f in ctx.scope if f.endswith(".py")][:2]
 
 
-def excerpt(text: str, query: str, lines: list[int]) -> list[tuple[int, int]]:
-    """The spans of `text` to show: all of it, or up to MAX_FILE characters of its definitions, those
+def excerpt(text: str, query: str, lines: list[int], limit: int) -> list[tuple[int, int]]:
+    """The spans of `text` to show: all of it, or up to `limit` characters of its definitions, those
     holding `lines` first and then the ones most like `query`."""
-    if len(text) <= MAX_FILE:
+    if len(text) <= limit:
         return [(0, len(text))]
     cuts = sorted({0, len(text)} | {m.start() for m in UNIT.finditer(text)})
     at = [sum(map(len, text.splitlines(True)[:n - 1])) for n in lines]
@@ -58,9 +61,9 @@ def excerpt(text: str, query: str, lines: list[int]) -> list[tuple[int, int]]:
         if not text[a].isspace():
             cls = text[a:b].split("\n", 1)[0]
         units[a, b] = text[a:b] + " " + cls
-    room, spans = MAX_FILE, []
+    room, spans = limit, []
     for a, b in sorted(rank(units, query), key=lambda u: not any(u[0] <= p < u[1] for p in at)):
-        if b - a <= room or not spans:  # shortcut: of one definition over MAX_FILE only the start is shown
+        if b - a <= room or not spans:  # shortcut: of one definition over the limit only the start is shown
             spans.append((a, min(b, a + room)))
             room -= b - a
     out: list[tuple[int, int]] = []
@@ -72,12 +75,17 @@ def excerpt(text: str, query: str, lines: list[int]) -> list[tuple[int, int]]:
 
 
 def shown(ctx: Context, cand: Candidate) -> dict[str, list[tuple[int, int]]]:
-    """The files a fix most likely belongs in, and the spans of each that the model gets to see."""
+    """The files a fix most likely belongs in, and the spans of each that the model gets to see:
+    MAX_SHOWN characters in all, shared evenly, with what a short file leaves going to the longer ones."""
     output = f"{cand.evidence.get('frame') or ''}\n{cand.evidence.get('output') or ''}"
     query = f"{cand.target_qualname} {cand.check_source} {output}"
-    return {f: excerpt((ctx.checkout / f).read_text(errors="replace"), query,
-                       [int(n) for n in re.findall(re.escape(f) + r":(\d+)", output)])
-            for f in localize(ctx, cand)}
+    texts = {f: (ctx.checkout / f).read_text(errors="replace") for f in localize(ctx, cand)}
+    spans, room = {}, MAX_SHOWN
+    for i, f in enumerate(sorted(texts, key=lambda f: len(texts[f]))):
+        lines = [int(n) for n in re.findall(re.escape(f) + r":(\d+)", output)]
+        spans[f] = excerpt(texts[f], query, lines, room // (len(texts) - i))
+        room -= sum(b - a for a, b in spans[f])
+    return {f: spans[f] for f in texts}
 
 
 def sources(ctx: Context, spans: dict[str, list[tuple[int, int]]]) -> str:
