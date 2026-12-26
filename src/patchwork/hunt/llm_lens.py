@@ -1,7 +1,7 @@
 """The bot's bug-hunter lens, kept as one generator of four. It now has to return a failing test,
 not a narrative: the model reads the scope's source and replies with a pytest file, the sandbox
-runs it once, and only tests that fail become candidates. Source that gave a bug is then read a
-second time, for different ones: a reply stops at a few tests, so an easy bug can hide another.
+runs it once, and only tests that fail become candidates. All of it is then read a second time with
+the same prompt: a read finds a given bug only some of the time, whatever else it reports.
 
 With ctx.issue set (a bug report, as in SWT-bench) the same lens writes a reproduction test for
 that report instead, reading the files most similar to the report (BM25 over the repo's .py files,
@@ -19,7 +19,7 @@ from patchwork.hunt import Candidate, Context, converse
 from patchwork.prove import oracle
 
 BATCH = 60_000  # characters of source per model call
-ENOUGH = 6  # findings after which nothing is read again; bench/hunt.py proves 12 a case, from all generators
+ENOUGH = 6  # different findings after which nothing is read again; bench/hunt.py proves 12 a case, from all generators
 RETRIEVE = 100_000  # ~27k tokens
 RUNNER_NOTE = {"django": (
     "This project's tests run with Django's own runner (tests/runtests.py), not pytest: write the test "
@@ -102,18 +102,17 @@ def hunt(ctx: Context) -> Iterator[Candidate]:
                                test_dir=ctx.test_dir or ".", runner_note=RUNNER_NOTE.get(ctx.variant.get("runner", ""), ""))
         yield from converse(ctx, "issue", prompt, h, "", "issue", {"files": files})
         return
-    looks, total = [], 0
+    reads, seen = [], set()
     files = [f for f in ctx.scope if f.endswith(".py") and not oracle.is_test_code(f)]
     for i, src in enumerate(batches(ctx.checkout, files)):
         prompt, h = llm.render("hunt_lens", repo=ctx.repo, sources=src, test_dir=ctx.test_dir or ".")
         evidence = {"files": re.findall(r'<file path="(.*?)">', src)}
         found = converse(ctx, "lens", prompt, h, "", f"lens{i}", evidence)
         yield from found
-        looks.append((prompt, evidence, found))
-        total += len(found)
-    for i, (prompt, evidence, found) in enumerate(looks):
-        if found and total < ENOUGH:
-            again, h = llm.render("hunt_lens_again", found="\n\n".join(c.check_source for c in found))
-            more = converse(ctx, "lens", prompt + again, h, "", f"lens{i}_again", evidence)
-            yield from more
-            total += len(more)
+        reads.append((prompt, h, evidence))
+        seen |= {c.fp for c in found}
+    for i, (prompt, h, evidence) in enumerate(reads):
+        if len(seen) < ENOUGH:
+            found = converse(ctx, "lens", prompt, h, "", f"lens{i}_again", evidence)
+            yield from found
+            seen |= {c.fp for c in found}
