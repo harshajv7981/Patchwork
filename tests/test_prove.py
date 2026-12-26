@@ -133,6 +133,7 @@ class WrongReason(unittest.TestCase):
         self.assertIsNone(wr({"exc": "AssertionError", "frame": "tests/test_a.py:3"}, ()))
         self.assertIsNone(wr({"exc": "Failed", "frame": "tests/test_a.py:3"}, ()))  # DID NOT RAISE
         self.assertIsNone(wr({"exc": "ZeroDivisionError", "frame": "calc/core.py:3"}, ()))
+        self.assertIsNone(wr({"exc": "JSONDecodeError", "frame": "tests/test_a.py:3"}, ()))  # json.loads(pkg.dump(x))
         self.assertIsNotNone(wr({"exc": "TypeError", "frame": "tests/test_a.py:3"}, ()))
         self.assertIsNotNone(wr({"exc": "ImportError", "frame": "calc/core.py:1"}, ()))
         self.assertIsNotNone(wr({"exc": "AssertionError", "frame": None}, ()))

@@ -47,7 +47,8 @@ from pathlib import Path
 from patchwork.env import sandbox
 
 RUNS, CONFIRM = 3, 7  # 3/3 per the plan, plus 7: a 1-in-3 flake then gets through ~1 in 200,000
-TEST_RAISES = {"AssertionError", "Failed", "ImageComparisonFailure"}  # what a test's own frame may raise (matplotlib's is an AssertionError)
+# What a test's own frame may raise. matplotlib's is an AssertionError; JSON that doesn't decode is most likely the package's output.
+TEST_RAISES = {"AssertionError", "Failed", "ImageComparisonFailure", "JSONDecodeError"}
 NEVER = {"ImportError", "ModuleNotFoundError", "NameError", "SyntaxError", "IndentationError"}
 RUN_TIMEOUT = 300
 FEWER = 50  # examples for a hunt/pbt.py test too slow for its 500
