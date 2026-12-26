@@ -40,6 +40,55 @@ class Patches(unittest.TestCase):
         self.assertEqual(fix.localize(ctx, cand), ["calc/stats.py"])
 
 
+class LongFiles(unittest.TestCase):
+    """A file over MAX_FILE is shown in part: the code the test is about, wherever it is in the file."""
+    CELL = "class {0}Cell:\n    def mask(self):\n        return drop(self.rate)\n\n"
+
+    def long(self, test):
+        root, cand, ctx = setup()
+        filler = "".join(f"def filler{i}(a):\n    return a + {i}\n\n\n" for i in range(1500))
+        text = self.CELL.format("Gru") + filler + self.CELL.format("Lstm") + filler + "def last():\n    return None + 1\n"
+        (root / "calc/stats.py").write_text(text)
+        cand.target_qualname, cand.check_source, cand.evidence = "", test, {"frame": "tests/test_x.py:3"}
+        return root, cand, ctx, text
+
+    def test_the_code_the_test_names_is_shown(self):
+        root, cand, ctx, text = self.long("def test_m():\n    assert LstmCell().mask() == 1\n")
+        src = fix.sources(ctx, fix.shown(ctx, cand))
+        self.assertIn(self.CELL.format("Lstm"), src)
+        self.assertNotIn(text, src)
+        self.assertLess(len(src), fix.MAX_FILE * 1.2)
+
+    def test_the_failing_line_is_shown(self):
+        root, cand, ctx, text = self.long("def test_m():\n    assert filler7(1)\n")
+        line = text.count("\n")
+        cand.evidence["output"] = f"E   TypeError\ncalc/stats.py:{line}: TypeError"
+        self.assertIn("def last():\n    return None + 1\n", fix.sources(ctx, fix.shown(ctx, cand)))
+
+    def test_a_method_shown_alone_names_its_class(self):
+        root, cand, ctx, text = self.long("")
+        a = text.index("    def mask", text.index("class LstmCell"))
+        src = fix.sources(ctx, {"calc/stats.py": [(a, a + 60)]})
+        self.assertIn("in `class LstmCell:`", src)
+
+    def test_a_short_file_is_shown_whole(self):
+        root, cand, ctx = setup()
+        self.assertEqual(fix.sources(ctx, fix.shown(ctx, cand)), f'<file path="calc/stats.py">\n{SRC}\n</file>')
+
+    def test_lines_repeated_out_of_sight_are_edited_where_they_were_shown(self):
+        root, cand, ctx, text = self.long("")
+        edit = "<<<<<<< SEARCH calc/stats.py\n        return drop(self.rate)\n=======\n        return drop(self.rate2)\n>>>>>>> REPLACE\n"
+        first = "<<<<<<< SEARCH calc/stats.py\nclass GruCell:\n=======\n# longer, so that everything below moves\nclass GruCell:\n>>>>>>> REPLACE\n"
+        a = text.index("class LstmCell")
+        shown = {"calc/stats.py": [(a, a + len(self.CELL.format("Lstm")))]}
+        self.assertIsNone(fix.to_patch(root, edit))  # nothing says which one
+        self.assertIsNone(fix.to_patch(root, edit, {"calc/stats.py": [(0, len(text))]}))  # both were shown
+        patch = fix.to_patch(root, first + edit, shown)
+        after = fix.oracle.overlay(root, [patch])["calc/stats.py"].decode()
+        self.assertEqual(after.count("self.rate2"), 1)
+        self.assertGreater(after.index("self.rate2"), after.index("class LstmCell"))
+
+
 class Fixing(unittest.TestCase):
     def test_smallest_proven_fix_wins(self):
         root, cand, ctx = setup()
