@@ -38,6 +38,10 @@ class Gateway(unittest.TestCase):
     def test_block_and_json(self):
         self.assertEqual(llm.block("x\n```python\nprint(1)\n```\n"), "print(1)\n")
         self.assertIsNone(llm.block("NO_BUG"))
+        # code quoted from the project, or its output, before or after the test file is not the test file
+        quote, test = "```python\nyield from f(x)\n```\n", "```python\ndef test_a():\n    pass\n```\n"
+        for reply in (quote + "so:\n" + test, test + "The fix:\n" + quote, "```text\nboom\n```\nso:\n" + test):
+            self.assertEqual(llm.block(reply), "def test_a():\n    pass\n")
         self.assertEqual(llm.json_reply('Sure:\n```json\n{"a": [1]}\n```'), {"a": [1]})
         self.assertEqual(llm.json_reply('{"duplicate": null} trailing'), {"duplicate": None})
 
@@ -203,10 +207,10 @@ class Generators(unittest.TestCase):
         self.assertEqual(hunt.emit(ctx(root), "pbt", "pkg.core.f", source, {"tests/t.py::test_a": failed}, {})[0].target_qualname,
                          "pkg.core.f")
 
-    def test_lens_looks_again_for_different_bugs(self):
+    def test_lens_reads_everything_twice(self):
         reply = "```python\ndef test_empty():\n    assert 0  # {}\n```"
 
-        def lens(replies, files=1):
+        def lens(replies, files=1, frame=None):
             """The candidates and prompts of a hunt whose model gives `replies` in turn; an exception is raised."""
             root = checkout({f"{n}.py": "#" * 59_990 for n in "abcdefgh"[:files]})
             prompts, replies = [], iter(replies)
@@ -220,24 +224,24 @@ class Generators(unittest.TestCase):
             c = ctx(root, llm)
             c.scope = [f"{n}.py" for n in "abcdefgh"[:files]]
             with mock.patch.object(hunt, "try_once", lambda c, path, src: {
-                    f"{path}::test_empty": {"outcome": "failure", "exc": "AssertionError", "frame": f"{path}:2"}}):
+                    f"{path}::test_empty": {"outcome": "failure", "exc": "AssertionError", "frame": frame or f"{path}:2"}}):
                 return hunt.run(c, [llm_lens]), prompts, c.budget.get("errors", [])
 
-        # two files, two looks each, one test name: four bugs, every file's first look before any second
+        # two files, two reads each, one test name: four bugs, every file's first read before any second
         found, prompts, _ = lens([reply.format(n) for n in ("a1", "b1", "a2", "b2")], files=2)
         self.assertEqual([re.search(r"# (..)", c.check_source)[1] for c in found], ["a1", "b1", "a2", "b2"])
-        self.assertNotIn("# a1", prompts[1])
-        self.assertTrue(prompts[2].startswith(prompts[0]))
-        self.assertIn("# a1", prompts[2])
-        self.assertNotIn("# b1", prompts[2])
-        # nothing found, nothing to look past
-        self.assertEqual([len(x) for x in lens(["NO_BUG"])], [0, 1, 0])
-        # a second look that finds nothing or crashes costs only itself
-        self.assertEqual([len(x) for x in lens([reply, "NO_BUG none left"])], [1, 2, 0])
+        self.assertEqual(prompts[2:], prompts[:2])  # the second read is a fresh one: it isn't told what the first found
+        self.assertNotEqual(prompts[0], prompts[1])
+        # a first read that finds nothing doesn't end it
+        self.assertEqual([len(x) for x in lens(["NO_BUG", reply])], [1, 2, 0])
+        self.assertEqual([len(x) for x in lens(["NO_BUG", "NO_BUG"])], [0, 2, 0])
+        # a second read that finds nothing or crashes costs only itself
+        self.assertEqual([len(x) for x in lens([reply, "NO_BUG"])], [1, 2, 0])
         self.assertEqual([len(x) for x in lens([reply, OSError("docker is gone")])], [1, 2, 1])
-        # no second look past ENOUGH findings
+        # no second read past ENOUGH findings, and a bug both reads found counts once
         self.assertEqual([len(x) for x in lens([reply] * 9, files=5)], [6, 6, 0])
         self.assertEqual([len(x) for x in lens([reply] * 9, files=7)], [7, 7, 0])
+        self.assertEqual([len(x) for x in lens([reply] * 9, files=4, frame="pkg.py:1")], [1, 8, 0])
 
     def test_pbt_shape(self):
         text = "Falsifying example: test_p(\n    xs=[0, ''],\n    n=3,\n)\n"

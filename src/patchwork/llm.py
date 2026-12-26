@@ -146,9 +146,10 @@ def costs(records: list[dict]) -> dict:
 
 
 def block(reply: str, lang: str = "python") -> str | None:
-    """The first fenced code block in a reply (```python ... ```), or None."""
-    m = re.search(rf"```(?:{lang})?[ \t]*\n(.*?)```", reply, re.S)
-    return m.group(1) if m else None
+    """The fenced code block in a reply (```python ... ```), or None. Of several, the last that defines
+    a test, since a reply may also quote the project's code; else the first."""
+    blocks = [b for tag, b in re.findall(r"```([\w+-]*)[ \t]*\n(.*?)```", reply, re.S) if tag in (lang, "")]
+    return next((b for b in reversed(blocks) if "def test" in b), blocks[0] if blocks else None)
 
 
 def json_reply(reply: str) -> dict | None:
