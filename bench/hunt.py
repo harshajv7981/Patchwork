@@ -14,7 +14,9 @@ With --stage fix (the default), each reproduced candidate also goes through fix.
 A *proven and passed* finding has its own proven fix and both judges' PASS; a bugsinpy case
 counts end to end when one of those is also found. A candidate an earlier passed
 fix already covers is the same bug (`same_as`) and isn't fixed or counted again. The 4a numbers (--stage hunt)
-stop at reproduction.
+stop at reproduction. --stage match fixes only the candidates the gold fix makes pass, until one
+passes: the end-to-end count for a fraction of the cost. A pass outside the first 12 candidates, which
+a full run would not reach, goes to `e2e_late_ids` instead. Precision and cost per finding need full runs.
 
 Every model call is in the cost ledger (src/patchwork/llm.py). Dedupe is local only: these bugs are
 historic, so every one already has an issue. Reproduced candidates go to the results file's
@@ -46,7 +48,7 @@ from patchwork.prove import minimize, oracle
 SETS = ("bugsinpy", "swt_lite")
 GENERATORS = {"bugsinpy": [doctest, pbt, static, llm_lens], "swt_lite": [llm_lens]}
 SWT = "https://datasets-server.huggingface.co/rows?dataset=eth-sri/SWT-bench_Lite_bm25_27k_zsb&config=default&split=test"
-REPRODUCE = 12  # candidates per case that go on to be fixed; the rest are counted, not proven. --stage hunt proves all
+REPRODUCE = 12  # candidates per case that go on to be fixed; the rest are counted, not proven. The other stages prove all
 
 
 def issues() -> dict[str, str]:
@@ -94,7 +96,7 @@ def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
     work = Path(tempfile.mkdtemp(prefix="pw-hunt-"))
     images: list[str] = []
     start, before = time.monotonic(), len(llm.ledger())
-    res: dict = {"id": case["id"], "set": case["set"]}
+    res: dict = {"id": case["id"], "set": case["set"], "stage": stage}
     try:
         e = environment(case, work, None)
         res["env_seconds"] = e["env_seconds"]
@@ -112,9 +114,9 @@ def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
                 "by_kind": {k: sum(c.kind == k for c in cands) for k in sorted({c.kind for c in cands})},
                 "errors": ctx.budget.get("errors", []), "static": ctx.budget.get("static", {})})
         samples, fixes = [], {}  # fixes: fp -> patch of each proven and passed finding
-        for c in in_turn(cands)[:REPRODUCE if stage == "fix" else None]:
+        for place, c in enumerate(in_turn(cands)[:REPRODUCE if stage == "fix" else None], 1):
             rep = hunt.reproduce(ctx, c)
-            s = {"case": case["id"], "kind": c.kind, "fp": c.fp, "target": c.target_qualname,
+            s = {"case": case["id"], "place": place, "kind": c.kind, "fp": c.fp, "target": c.target_qualname,
                  "verdict": rep["verdict"], "exc": c.evidence.get("exc"), "frame": c.evidence.get("frame"),
                  "security": bool(c.evidence.get("security")), "test": c.check_source,
                  "output": c.evidence.get("output", "")}
@@ -126,10 +128,11 @@ def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
                     ov = oracle.overlay(repo, [rep["test_patch"], gold])
                     after = oracle.pytest_runs(image, ov, [oracle.relpath(rep["test_path"], variant["cwd"])], 1, variant)
                     s["f2p"] = bool(after and after[0]) and all(r["outcome"] == "passed" for r in after[0].values())
-                same = fix.same_bug(ctx, rep["test_patch"], rep["test_path"], fixes) if stage == "fix" else None
+                fixing = stage == "fix" or stage == "match" and hit(s) and not fixes
+                same = fix.same_bug(ctx, rep["test_patch"], rep["test_path"], fixes) if fixing else None
                 if same:
                     s["same_as"] = same
-                elif stage == "fix":
+                elif fixing:
                     f = fix.fix(ctx, c, rep["test_patch"], rep["test_path"])
                     s["fix"], s["fix_tried"] = f["verdict"], f["tried"]
                     if f["verdict"] == "fixed":
@@ -142,7 +145,9 @@ def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
         res["reproduced"] = sum(s["verdict"] == "reproduced" for s in samples)
         res["found"] = any(hit(s) for s in samples)
         res["proven_pass"] = sum(bool(s.get("proven_pass")) for s in samples)
-        res["e2e"] = any((s.get("proven_pass") or s.get("same_as")) and hit(s) for s in samples)
+        passed = [s["place"] for s in samples if (s.get("proven_pass") or s.get("same_as")) and hit(s)]
+        res["e2e"] = any(p <= REPRODUCE for p in passed)
+        res["e2e_late"] = bool(passed) and not res["e2e"]
         if case["set"] == "swt_lite":
             res["f2p"] = any(s.get("f2p") for s in samples)
         res["verdicts"] = {v: sum(s["verdict"] == v for s in samples) for v in sorted({s["verdict"] for s in samples})}
@@ -177,6 +182,7 @@ def summarize(results: list[dict], left: list[str] = ()) -> dict:
             continue
         hunted = [r for r in rs if r.get("verdict") == "hunted"]
         found = [r for r in hunted if r.get("found")]
+        full = [r for r in rs if r.get("stage") != "match"]  # match leaves most findings unfixed
         row = {"cases": len(rs), "hunted": len(hunted), "found": len(found),
                "reproduced": sum(r.get("reproduced", 0) for r in hunted),
                "candidates": sum(r.get("candidates", 0) for r in hunted),
@@ -188,14 +194,15 @@ def summarize(results: list[dict], left: list[str] = ()) -> dict:
                "median_cost_per_reproduced": median([r["cost"]["cost_usd"] / r["reproduced"]
                                                      for r in hunted if r.get("reproduced")]),
                "cost_per_found": round(sum(r["cost"]["cost_usd"] for r in rs) / len(found), 2) if found else None,
-               "proven_pass": sum(r.get("proven_pass", 0) for r in hunted),
+               "proven_pass": sum(r.get("proven_pass", 0) for r in full),
                "e2e": sum(bool(r.get("e2e")) for r in hunted),
                "e2e_ids": [r["id"] for r in hunted if r.get("e2e")],
+               "e2e_late_ids": [r["id"] for r in hunted if r.get("e2e_late")],
                # the gate's cost figure: per case, its cost over its proven and passed findings
                "median_cost_per_proven_pass": median([r["cost"]["cost_usd"] / r["proven_pass"]
-                                                      for r in hunted if r.get("proven_pass")]),
-               "cost_per_proven_pass": round(sum(r["cost"]["cost_usd"] for r in rs)
-                                             / max(sum(r.get("proven_pass", 0) for r in hunted), 1), 2)}
+                                                      for r in full if r.get("proven_pass")]),
+               "cost_per_proven_pass": round(sum(r["cost"]["cost_usd"] for r in full)
+                                             / max(sum(r.get("proven_pass", 0) for r in full), 1), 2) if full else None}
         if s == "swt_lite":
             row["f2p"] = sum(bool(r.get("f2p")) for r in hunted)
         out[s] = row
@@ -206,7 +213,7 @@ def labels(results: list[dict], n: int = 30) -> str:
     """A Markdown sheet of up to n proven and passed findings (seeded sample) to mark by hand:
     the gate's precision is how many of them are true bugs."""
     import random
-    found = [s for r in results for s in r.get("samples", []) if s.get("proven_pass")]
+    found = [s for r in results if r.get("stage") != "match" for s in r.get("samples", []) if s.get("proven_pass")]
     pick = sorted(random.Random(0).sample(found, min(n, len(found))), key=lambda s: (s["case"], s["fp"]))
     out = [f"# Phase 4 precision labels: {len(pick)} of {len(found)} proven and passed findings",
            "", "Mark each one: put an x in exactly one box. A true bug is behaviour the project",
@@ -228,7 +235,8 @@ def main() -> int:
     p.add_argument("--only", nargs="*", default=[])
     p.add_argument("--shard", default="0/1", help="i/n: every n-th case from the i-th")
     p.add_argument("--budget", nargs="*", default=[], help="key=n: targets, rounds, alarms")
-    p.add_argument("--stage", default="fix", choices=("hunt", "fix"), help="hunt: stop at reproduction (4a)")
+    p.add_argument("--stage", default="fix", choices=("hunt", "match", "fix"),
+                   help="hunt: stop at reproduction (4a); match: fix only the benchmark's own bug")
     p.add_argument("--merge", nargs="+", type=Path)
     p.add_argument("--labels", action="store_true", help="with --merge: write the 30-finding label sheet")
     args = p.parse_args()

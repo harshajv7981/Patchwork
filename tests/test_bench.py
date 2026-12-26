@@ -199,6 +199,45 @@ class Pins(unittest.TestCase):
         self.assertEqual([c.kind for c in bench_hunt.in_turn(cands)],
                          ["pbt", "lens", "pbt", "lens", "pbt", "doctest", "doctest"])
 
+    def test_match_stage_fixes_only_the_benchmarks_bug(self):
+        spec = importlib.util.spec_from_file_location("bench_hunt", Path(prove.BENCH) / "hunt.py")
+        b = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(b)
+
+        def run(golds, stage="match", reviews=("PASS",)):
+            """One case whose n-th finding has the n-th gold verdict. Returns it and the findings that were fixed."""
+            cands = [b.hunt.Candidate(str(n), "lens", "", "def test_a(): pass") for n in range(1, len(golds) + 1)]
+            fixed, reviews = [], iter(reviews)
+            env = {"env_seconds": 0, "images": [], "repo": Path("."), "tools": "", "variant": {}}
+            with mock.patch.multiple(b, environment=lambda *a: env, test_side=lambda c: ("", ""), test_dir=lambda *a: ""), \
+                 mock.patch.multiple(b.hunt, run=lambda *a: cands, reproduce=lambda ctx, c: {
+                     "verdict": "reproduced", "test_patch": c.fp, "test_path": ""}), \
+                 mock.patch.object(b.oracle, "prove", lambda i, r, test, *a, **k: {"verdict": golds[int(test) - 1]}), \
+                 mock.patch.multiple(b.fix, same_bug=lambda *a: None, fix=lambda ctx, c, *a: fixed.append(int(c.fp)) or {
+                     "verdict": "fixed", "tried": []}), \
+                 mock.patch.object(b.review, "review", lambda *a: {
+                     "verdict": next(reviews), "judges": [], "fixed": {"fix_patch": "p"}}):
+                r = b.run_case({"id": "x", "set": "bugsinpy", "repo": "o/r"}, {}, "", stage)
+            self.assertEqual(r["verdict"], "hunted", r.get("detail"))
+            return r, fixed
+
+        no, yes = "fails_after_fix", "proven"
+        # other bugs are not fixed; the next match is tried when one fails review, none after a pass
+        r, fixed = run([no, yes, no, yes, yes], reviews=("FAIL", "PASS"))
+        self.assertEqual((fixed, r["e2e"], r["e2e_late"]), ([2, 4], True, False))
+        self.assertEqual([s["place"] for s in r["samples"]], [1, 2, 3, 4, 5])
+        # a full run fixes the first 12, so a pass after them is listed apart and doesn't count
+        late, fixed = run([no] * 12 + [yes])
+        self.assertEqual((fixed, late["e2e"], late["e2e_late"]), ([13], False, True))
+        full, fixed = run([no] * 12 + [yes], stage="fix", reviews=["PASS"] * 12)
+        self.assertEqual((fixed, full["e2e"], full["e2e_late"]), (list(range(1, 13)), False, False))
+        # its costs and findings stay out of the full runs' figures
+        r["cost"], late["cost"], full["cost"] = {"cost_usd": 5}, {"cost_usd": 5}, {"cost_usd": 12}
+        s = b.summarize([r, late, full])["bugsinpy"]
+        self.assertEqual((s["e2e"], s["e2e_late_ids"], s["proven_pass"], s["cost_per_proven_pass"]), (1, ["x"], 12, 1))
+        self.assertIsNone(b.summarize([r])["bugsinpy"]["cost_per_proven_pass"])
+        self.assertIn("0 of 0", b.labels([r]))
+
     def test_every_bugsinpy_case_is_fair_and_has_pins(self):
         for path in (Path(prove.BENCH) / "cases" / "bugsinpy").glob("*.json"):
             pins = json.loads(path.read_text())["pins"]
