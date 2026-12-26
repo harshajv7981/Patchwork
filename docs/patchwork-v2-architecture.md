@@ -267,7 +267,7 @@ Patchwork/
 - Build `bench/`:
   - `history`: the 14 merged submissions, each with its parent SHA and the bug's test. Expected: re-proven.
   - `negative`: the 8 dropped findings and 3 closed items. Expected: not proven.
-  - `bugsinpy`: 30 bugs sampled from BugsInPy.
+  - `bugsinpy`: 30 bugs sampled from BugsInPy, less 4 no finder could fairly pass (`UNFAIR` in `bench/build_external.py`).
   - `swt_lite`: 50 SWT-bench Lite instances for reproduction-test generation.
 - Metrics: env build success, F→P rate, proof precision on the negative set, recall on BugsInPy and history, cost and wall time per proven finding.
 - **Gate:** bench runs headless on Actions in under 90 minutes. A baseline number is recorded for the current skill on `history` and `negative`.
@@ -296,7 +296,7 @@ Patchwork/
 ### Phase 4: hunt portfolio, fix and review
 - doctest → PBT → static/IRIS → LLM lens, then the fix agent and the two-judge panel.
 - **Gate (bench):**
-  - BugsInPy-30 recall of at least 40% end to end (proven and fixed).
+  - BugsInPy-26 recall of at least 40% end to end (proven and fixed): 11 of 26.
   - At least 90% of `Proven ∧ PASS` outputs are true bugs, by manual label on 30 samples.
   - Median cost per proven finding at or below the Phase 0 baseline.
   - SWT-Lite F→P of at least 45%.

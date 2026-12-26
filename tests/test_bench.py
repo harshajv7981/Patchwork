@@ -9,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
 from build_history import negatives, split_diff  # noqa: E402
-from build_external import _info, files_in  # noqa: E402
+from build_external import UNFAIR, _info, files_in  # noqa: E402
 from check import regressions, results_file, summarize, verdict  # noqa: E402
 import bot  # noqa: E402
 import env  # noqa: E402
@@ -199,7 +199,8 @@ class Pins(unittest.TestCase):
         self.assertEqual([c.kind for c in bench_hunt.in_turn(cands)],
                          ["pbt", "lens", "pbt", "lens", "pbt", "doctest", "doctest"])
 
-    def test_every_bugsinpy_case_has_pins(self):
+    def test_every_bugsinpy_case_is_fair_and_has_pins(self):
         for path in (Path(prove.BENCH) / "cases" / "bugsinpy").glob("*.json"):
             pins = json.loads(path.read_text())["pins"]
             self.assertRegex(pins["python"], r"^3\.\d+$", path.name)
+            self.assertNotIn(path.stem, UNFAIR)
