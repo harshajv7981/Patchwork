@@ -39,9 +39,20 @@ class Patches(unittest.TestCase):
         root, cand, ctx = setup()
         self.assertEqual(fix.localize(ctx, cand), ["calc/stats.py"])
 
+    def test_localize_adds_the_files_the_lens_was_reading(self):
+        root, cand, ctx = setup()
+        (root / "calc/shapes.py").write_text("def shape(x):\n    return x\n")
+        cand.evidence["files"] = ["calc/shapes.py", "calc/stats.py"]
+        self.assertEqual(fix.localize(ctx, cand), ["calc/stats.py"])  # an issue's files are a search's best guesses
+        cand.kind = "lens"  # it failed in stats.py, but the bug was seen in what the lens read
+        self.assertEqual(fix.localize(ctx, cand), ["calc/stats.py", "calc/shapes.py"])
+        cand.target_qualname, cand.evidence["frame"] = "", "tests/test_x.py:3"
+        ctx.scope = ["calc/other.py"]
+        self.assertEqual(fix.localize(ctx, cand), ["calc/shapes.py", "calc/stats.py"])
+
 
 class LongFiles(unittest.TestCase):
-    """A file over MAX_FILE is shown in part: the code the test is about, wherever it is in the file."""
+    """A file over MAX_SHOWN is shown in part: the code the test is about, wherever it is in the file."""
     CELL = "class {0}Cell:\n    def mask(self):\n        return drop(self.rate)\n\n"
 
     def long(self, test):
@@ -57,13 +68,27 @@ class LongFiles(unittest.TestCase):
         src = fix.sources(ctx, fix.shown(ctx, cand))
         self.assertIn(self.CELL.format("Lstm"), src)
         self.assertNotIn(text, src)
-        self.assertLess(len(src), fix.MAX_FILE * 1.2)
+        self.assertLess(len(src), fix.MAX_SHOWN * 1.2)
 
     def test_the_failing_line_is_shown(self):
         root, cand, ctx, text = self.long("def test_m():\n    assert filler7(1)\n")
         line = text.count("\n")
         cand.evidence["output"] = f"E   TypeError\ncalc/stats.py:{line}: TypeError"
         self.assertIn("def last():\n    return None + 1\n", fix.sources(ctx, fix.shown(ctx, cand)))
+
+    def test_files_share_the_limit(self):
+        root, cand, ctx, text = self.long("def test_m():\n    assert LstmCell().mask() == 1\n")
+        (root / "calc/other.py").write_text(text)
+        (root / "calc/stats.py").write_text(SRC)
+        (root / "calc/third.py").write_text(text)
+        cand.kind, cand.evidence = "lens", {"files": ["calc/other.py", "calc/stats.py", "calc/third.py"]}
+        spans = fix.shown(ctx, cand)
+        self.assertEqual(list(spans), cand.evidence["files"])
+        size = {f: sum(b - a for a, b in cut) for f, cut in spans.items()}
+        self.assertEqual(size["calc/stats.py"], len(SRC))  # whole, and what it leaves goes to the others
+        self.assertGreater(size["calc/other.py"], fix.MAX_SHOWN * 0.45)
+        self.assertLessEqual(sum(size.values()), fix.MAX_SHOWN)
+        self.assertEqual(fix.sources(ctx, spans).count(self.CELL.format("Lstm")), 2)
 
     def test_a_method_shown_alone_names_its_class(self):
         root, cand, ctx, text = self.long("")
