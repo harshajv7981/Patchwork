@@ -34,6 +34,7 @@ UNFAIR = {  # sampled, then dropped and not replaced: a correct finder can't pas
     "matplotlib-15": "the fix adds a `base` option and leaves the default behaviour as it was",
     "scrapy-23": "fails on Python 3 only; that Scrapy supported Python 2.7 only",
     "scrapy-24": "fails on Python 3 only; that Scrapy supported Python 2.7 only",
+    "thefuck-26": "the tests before the fix expect the double space it removes",
     "youtube-dl-21": "bytes input is new; the tests before the fix expect None for non-text input",
 }
 
