@@ -1,10 +1,12 @@
 """Hunt, dedupe and gateway logic that needs no Docker or model: fake models, a fake sandbox.
 The hunters against a real sandbox and model are checked by `bench/hunt.py`."""
+import json
 import re
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from patchwork import dedupe, hunt, llm
@@ -274,6 +276,25 @@ class Generators(unittest.TestCase):
         self.assertIn("focus-metavariable: $P", rule)
         self.assertNotIn("rm -rf", rule)
         self.assertNotIn("evil", rule)
+
+    def test_a_broken_semgrep_is_reported_not_taken_for_no_alarms(self):
+        hit = {"check_id": "r", "path": "pkg/core.py", "start": {"line": 1}, "extra": {}}
+        def errors(code, out, err="", installed=True):
+            c = ctx(checkout({"pkg/core.py": "x = 1\n"}))
+            done = SimpleNamespace(returncode=code, stdout=out, stderr=err)
+            with mock.patch.object(static.shutil, "which", lambda name: name == "semgrep" and installed), \
+                    mock.patch.object(static.subprocess, "run", return_value=done), \
+                    mock.patch.object(static, "mine", return_value={}):
+                return len(static.alarms(c)), c.budget.get("errors", [])
+        self.assertEqual(errors(0, json.dumps({"results": [hit]})), (1, []))
+        self.assertEqual(errors(0, json.dumps({"results": []})), (0, []))
+        # a wiped install, no network for the rules, a rule set that doesn't exist, and no semgrep at all
+        self.assertEqual(errors(1, "", "Traceback\nModuleNotFoundError: No module named 'x'\n"),
+                         (0, ["semgrep: exit 1: ModuleNotFoundError: No module named 'x'"]))
+        self.assertEqual(errors(2, ""), (0, ["semgrep: exit 2: "]))
+        self.assertEqual(errors(7, json.dumps({"results": [], "errors": [{"message": "HTTP 404"}]})),
+                         (0, ["semgrep: exit 7: HTTP 404"]))
+        self.assertEqual(errors(0, "", installed=False), (0, ["semgrep: not installed"]))
 
 
 class Dedupe(unittest.TestCase):

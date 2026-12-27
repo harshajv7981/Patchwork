@@ -36,19 +36,26 @@ NAME = re.compile(r"^[A-Za-z_][\w.]*$")
 TIMEOUT = 1800
 
 
-def semgrep(checkout: Path, files: list[str], configs: list[str]) -> list[dict]:
-    if not shutil.which("semgrep") or not files:
+def semgrep(checkout: Path, files: list[str], configs: list[str], errors: list[str]) -> list[dict]:
+    """The alarms. A scan that didn't run adds its reason to `errors`, so it can't pass for a clean one."""
+    if not files:
+        return []
+    if not shutil.which("semgrep"):
+        errors.append("semgrep: not installed")
         return []
     r = subprocess.run(["semgrep", "scan", "--json", "--metrics=off", "--quiet", "--timeout", "30",
                         *[a for c in configs for a in ("--config", c)], *files],
                        cwd=checkout, capture_output=True, text=True, timeout=TIMEOUT)
     try:
-        results = json.loads(r.stdout).get("results", [])
+        data = json.loads(r.stdout)
     except ValueError:
-        return []
+        data = {}
+    if r.returncode or not data:  # findings alone leave the exit code at 0
+        why = [e.get("message", "") for e in data.get("errors", [])] or r.stderr.strip().splitlines()[-1:] or [""]
+        errors.append(f"semgrep: exit {r.returncode}: {why[0]}"[:300])
     return [{"tool": "iris" if x["check_id"].endswith("pw-iris-taint") else "semgrep", "rule": x["check_id"],
              "file": x["path"], "line": x["start"]["line"], "severity": x["extra"].get("severity", ""),
-             "message": x["extra"].get("message", "")[:500]} for x in results]
+             "message": x["extra"].get("message", "")[:500]} for x in data.get("results", [])]
 
 
 def codeql(checkout: Path) -> list[dict]:
@@ -146,13 +153,14 @@ def context(checkout: Path, alarm: dict, around: int = 40) -> str:
 
 def alarms(ctx: Context) -> list[dict]:
     files = [f for f in ctx.scope if f.endswith(".py") and not oracle.is_test_code(f) and (ctx.checkout / f).is_file()]
-    found = codeql(ctx.checkout) + semgrep(ctx.checkout, files, ["p/python"])
+    errors = ctx.budget.setdefault("errors", [])
+    found = codeql(ctx.checkout) + semgrep(ctx.checkout, files, ["p/python"], errors)
     spec = mine(ctx)
     rule = taint_rule(spec)
     if rule:
         tmp = Path(tempfile.mkdtemp(prefix="pw-iris-")) / "iris.yml"
         tmp.write_text(rule)
-        found = semgrep(ctx.checkout, files, [str(tmp)]) + found
+        found = semgrep(ctx.checkout, files, [str(tmp)], errors) + found
         shutil.rmtree(tmp.parent, ignore_errors=True)
     rank = {"iris": 0, "codeql": 1, "semgrep": 2}
     sev = {"ERROR": 0, "error": 0, "WARNING": 1, "warning": 1}
