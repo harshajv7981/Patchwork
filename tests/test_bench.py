@@ -204,19 +204,21 @@ class Pins(unittest.TestCase):
         b = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(b)
 
-        def run(golds, stage="match", reviews=("PASS",)):
-            """One case whose n-th finding has the n-th gold verdict. Returns it and the findings that were fixed."""
+        def run(golds, stage="match", reviews=("PASS",), half=(), same=None):
+            """One case whose n-th finding has the n-th gold verdict. Returns it and the findings that were fixed.
+            The fixes of the findings in `half` fail the project's own test."""
             cands = [b.hunt.Candidate(str(n), "lens", "", "def test_a(): pass") for n in range(1, len(golds) + 1)]
             fixed, reviews = [], iter(reviews)
             env = {"env_seconds": 0, "images": [], "repo": Path("."), "tools": "", "variant": {}}
-            with mock.patch.multiple(b, environment=lambda *a: env, test_side=lambda c: ("", ""), test_dir=lambda *a: ""), \
+            with mock.patch.multiple(b, environment=lambda *a: env, test_side=lambda c: ("", ""), test_dir=lambda *a: "",
+                                     own_test=lambda case, repo, image, variant, patch: ["t"] * (int(patch) in half)), \
                  mock.patch.multiple(b.hunt, run=lambda *a: cands, reproduce=lambda ctx, c: {
                      "verdict": "reproduced", "test_patch": c.fp, "test_path": ""}), \
                  mock.patch.object(b.oracle, "prove", lambda i, r, test, *a, **k: {"verdict": golds[int(test) - 1]}), \
-                 mock.patch.multiple(b.fix, same_bug=lambda *a: None, fix=lambda ctx, c, *a: fixed.append(int(c.fp)) or {
+                 mock.patch.multiple(b.fix, same_bug=lambda ctx, test, path, fixes: same if same in fixes else None, fix=lambda ctx, c, *a: fixed.append(int(c.fp)) or {
                      "verdict": "fixed", "tried": []}), \
-                 mock.patch.object(b.review, "review", lambda *a: {
-                     "verdict": next(reviews), "judges": [], "fixed": {"fix_patch": "p"}}):
+                 mock.patch.object(b.review, "review", lambda ctx, c, *a: {
+                     "verdict": next(reviews), "judges": [], "fixed": {"fix_patch": c.fp}}):
                 r = b.run_case({"id": "x", "set": "bugsinpy", "repo": "o/r"}, {}, "", stage)
             self.assertEqual(r["verdict"], "hunted", r.get("detail"))
             return r, fixed
@@ -231,12 +233,45 @@ class Pins(unittest.TestCase):
         self.assertEqual((fixed, late["e2e"], late["e2e_late"]), ([13], False, True))
         full, fixed = run([no] * 12 + [yes], stage="fix", reviews=["PASS"] * 12)
         self.assertEqual((fixed, full["e2e"], full["e2e_late"]), (list(range(1, 13)), False, False))
+        # a fix that fails the project's own test covers part of the bug: a true finding, but no pass, so the next is tried
+        part, fixed = run([yes, no, yes], reviews=("PASS", "PASS"), half=[1])
+        self.assertEqual((fixed, part["proven_pass"], part["e2e"]), ([1, 3], 2, True))
+        self.assertEqual([s.get("own_test") for s in part["samples"]], [["t"], None, []])
+        self.assertFalse(run([yes], half=[1])[0]["e2e"])
+        # a finding an earlier fix covers counts only when that fix passes the project's own test
+        for half, e2e in (([], True), ([1], False)):
+            r1, fixed = run([no, yes], stage="fix", half=half, same="1")
+            self.assertEqual((fixed, r1["samples"][1]["same_as"], r1["e2e"]), ([1], "1", e2e))
         # its costs and findings stay out of the full runs' figures
         r["cost"], late["cost"], full["cost"] = {"cost_usd": 5}, {"cost_usd": 5}, {"cost_usd": 12}
         s = b.summarize([r, late, full])["bugsinpy"]
         self.assertEqual((s["e2e"], s["e2e_late_ids"], s["proven_pass"], s["cost_per_proven_pass"]), (1, ["x"], 12, 1))
         self.assertIsNone(b.summarize([r])["bugsinpy"]["cost_per_proven_pass"])
         self.assertIn("0 of 0", b.labels([r]))
+
+    def test_own_test_lists_what_only_the_real_fix_passes(self):
+        spec = importlib.util.spec_from_file_location("bench_hunt", Path(prove.BENCH) / "hunt.py")
+        b = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(b)
+        diff = "diff --git a/{0} b/{0}\n--- a/{0}\n+++ b/{0}\n@@ -1 +1 @@\n-a\n+b\n".format
+        case = {"test_patch": diff("tests/test_a.py") + diff("tests/data.txt"), "fix_patch": diff("a.py")}
+
+        def own(real, ours):
+            """Each run is {test: outcome}, or None when pytest wrote no report."""
+            runs = {diff("a.py"): real, "ours": ours}
+            with mock.patch.multiple(b.oracle, overlay=lambda repo, patches: patches[-1],
+                                     pytest_runs=lambda image, files, targets, n, v: self.assertEqual(targets, ["test_a.py"]) or [
+                                         {k: {"outcome": o} for k, o in r.items()} for r in [runs[files]] if r is not None]):
+                return b.own_test(case, Path("."), "", {"cwd": "tests"}, "ours")
+
+        real = {"new": "passed", "old": "passed", "broken": "failure", "skip": "skipped"}
+        self.assertEqual(own(real, real), [])
+        self.assertEqual(own(real, real | {"new": "failure"}), ["new"])
+        self.assertEqual(own(real, {"old": "passed"}), ["new"])
+        self.assertEqual(own(real, None), ["new", "old"])
+        # nothing to compare with is not a pass
+        self.assertTrue(own(None, real))
+        self.assertTrue(own({"new": "failure"}, real))
 
     def test_every_bugsinpy_case_is_fair_and_has_pins(self):
         for path in (Path(prove.BENCH) / "cases" / "bugsinpy").glob("*.json"):

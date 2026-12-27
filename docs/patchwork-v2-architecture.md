@@ -296,7 +296,7 @@ Patchwork/
 ### Phase 4: hunt portfolio, fix and review
 - doctest → PBT → static/IRIS → LLM lens, then the fix agent and the two-judge panel.
 - **Gate (bench):**
-  - BugsInPy-25 recall of at least 40% end to end (proven and fixed): 10 of 25.
+  - BugsInPy-25 recall of at least 40% end to end (proven, fixed, and the fix passes the project's own test for the bug): 10 of 25.
   - At least 90% of `Proven ∧ PASS` outputs are true bugs, by manual label on 30 samples.
   - Median cost per proven finding at or below the Phase 0 baseline.
   - SWT-Lite F→P of at least 45%.
