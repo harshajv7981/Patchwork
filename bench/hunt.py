@@ -12,10 +12,11 @@ swt_lite  the issue generator writes a test from the issue text. f2p: it failed 
 
 With --stage fix (the default), each reproduced candidate also goes through fix.py and review.py.
 A *proven and passed* finding has its own proven fix and both judges' PASS; a bugsinpy case
-counts end to end when one of those is also found. A candidate an earlier passed
+counts end to end when one of those is also found and its fix passes the project's own test for the
+bug, not only the finding's test: that one may show half of it. A candidate an earlier passed
 fix already covers is the same bug (`same_as`) and isn't fixed or counted again. The 4a numbers (--stage hunt)
 stop at reproduction. --stage match fixes only the candidates the gold fix makes pass, until one
-passes: the end-to-end count for a fraction of the cost. A pass outside the first 12 candidates, which
+counts: the end-to-end count for a fraction of the cost. A pass outside the first 12 candidates, which
 a full run would not reach, goes to `e2e_late_ids` instead. Precision and cost per finding need full runs.
 
 Every model call is in the cost ledger (src/patchwork/llm.py). Dedupe is local only: these bugs are
@@ -81,6 +82,17 @@ def hit(sample: dict) -> bool:
     return sample.get("gold") in ("proven", "example_still_fails", "breaks_tests", "lint")
 
 
+def own_test(case: dict, repo: Path, image: str, variant: dict, patch: str) -> list[str]:
+    """The project's own tests for the bug that pass with the gold fix and not with `patch`. Empty: `patch`
+    fixes all of the bug they check."""
+    test, gold = test_side(case)
+    targets = [oracle.relpath(f, variant["cwd"]) for f in minimize.files(test) if oracle.is_test_module(f)]
+    real, ours = ({k: r["outcome"] for run in oracle.pytest_runs(image, oracle.overlay(repo, [test, p]), targets, 1, variant)
+                   for k, r in run.items()} for p in (gold, patch))
+    good = [k for k, outcome in real.items() if outcome == "passed"]
+    return [k for k in good if ours.get(k) != "passed"] if good else ["(no test passes with the gold fix)"]
+
+
 def in_turn(cands: list[hunt.Candidate]) -> list[hunt.Candidate]:
     """Each generator's first candidate, then each one's second and so on, so that one with many can't
     take every place. Documented examples come last: a scope can have more of them than there are places."""
@@ -113,7 +125,7 @@ def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
         res.update({"verdict": "hunted", "scope": scope, "candidates": len(cands),
                 "by_kind": {k: sum(c.kind == k for c in cands) for k in sorted({c.kind for c in cands})},
                 "errors": ctx.budget.get("errors", []), "static": ctx.budget.get("static", {})})
-        samples, fixes = [], {}  # fixes: fp -> patch of each proven and passed finding
+        samples, fixes, own = [], {}, {}  # fixes: fp -> patch of each proven and passed finding; own: fp -> its own_test
         for place, c in enumerate(in_turn(cands)[:REPRODUCE if stage == "fix" else None], 1):
             rep = hunt.reproduce(ctx, c)
             s = {"case": case["id"], "place": place, "kind": c.kind, "fp": c.fp, "target": c.target_qualname,
@@ -128,7 +140,7 @@ def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
                     ov = oracle.overlay(repo, [rep["test_patch"], gold])
                     after = oracle.pytest_runs(image, ov, [oracle.relpath(rep["test_path"], variant["cwd"])], 1, variant)
                     s["f2p"] = bool(after and after[0]) and all(r["outcome"] == "passed" for r in after[0].values())
-                fixing = stage == "fix" or stage == "match" and hit(s) and not fixes
+                fixing = stage == "fix" or stage == "match" and hit(s) and [] not in own.values()
                 same = fix.same_bug(ctx, rep["test_patch"], rep["test_path"], fixes) if fixing else None
                 if same:
                     s["same_as"] = same
@@ -141,11 +153,16 @@ def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
                     s["proven_pass"] = s.get("review") == "PASS"
                     if s["proven_pass"]:
                         fixes[c.fp] = s["fix_patch"]
+                fp = same or (c.fp if s.get("proven_pass") else None)
+                if fp and hit(s):
+                    if fp not in own:
+                        own[fp] = own_test(case, repo, image, variant, fixes[fp])
+                    s["own_test"] = own[fp]
             samples.append(s)
         res["reproduced"] = sum(s["verdict"] == "reproduced" for s in samples)
         res["found"] = any(hit(s) for s in samples)
         res["proven_pass"] = sum(bool(s.get("proven_pass")) for s in samples)
-        passed = [s["place"] for s in samples if (s.get("proven_pass") or s.get("same_as")) and hit(s)]
+        passed = [s["place"] for s in samples if s.get("own_test") == []]
         res["e2e"] = any(p <= REPRODUCE for p in passed)
         res["e2e_late"] = bool(passed) and not res["e2e"]
         if case["set"] == "swt_lite":
