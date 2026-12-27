@@ -287,7 +287,7 @@ def main() -> int:
         results.append(r)
         print(f"{r['verdict']:<12} found={r.get('found', False)!s:<5} e2e={r.get('e2e', False)!s:<5} "
               f"cand={r.get('candidates', 0):>2} repro={r.get('reproduced', 0)} pass={r.get('proven_pass', 0)} "
-              f"${r['cost']['cost_usd']:.2f} {r['seconds']:>5}s  {case['id']}", flush=True)
+              f"${r['cost']['cost_usd']:.2f} {r['seconds']:>5}s  {case['id']}", *r.get("errors", []), sep="\n  ERROR ", flush=True)
         out.write_text(json.dumps({"summary": summarize(results), "cases": results}, indent=2) + "\n")
     summary = summarize(results, left)
     out.write_text(json.dumps({"summary": summary, "cases": results, "budget": budget}, indent=2) + "\n")
