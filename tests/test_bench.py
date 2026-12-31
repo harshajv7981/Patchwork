@@ -132,23 +132,71 @@ class Pins(unittest.TestCase):
         self.assertEqual([s["cmd"] for s in steps[1:]], ["python -m pip install cython", "python setup.py build_ext",
                                                          "python setup.py develop"])  # linked to /work, not copied
 
-    def test_prerelease_pin_falls_back_to_its_final_release(self):
+    def install(self, *lines):
+        """(output, installed) of requirements() with a pip that has wheels only for the versions in WHEELS."""
         import os
-        import stat
         import subprocess
         import pins
         with tempfile.TemporaryDirectory() as d:
             stub = Path(d) / "python"
-            stub.write_text('#!/bin/sh\nfor a in "$@"; do case "$a" in -r|*rc*|bad*) exit 1;; esac; done\n'
-                            'echo "$@" >> "$(dirname "$0")/log"\n')
-            stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
-            (Path(d) / "req.txt").write_text("numpy==1.19.0rc2\nsix==1.15.0\nbad==1.0\n")
+            stub.write_text(f"""#!/bin/sh
+case "$*" in
+  "-c "*) exec {sys.executable} "$@";;
+  *"index versions crypto"*) echo "crypto (3.10)"; echo "Available versions: 3.10, 3.2, 3.1, 3.0, 2.9.2, 2.9";;
+  *"index versions numpy"*) echo "Available versions: 1.20.0, 1.19.0, 1.18.5";;
+  *"index versions gone"*) echo "Available versions: 1.1, 1.0, 0.9";;
+  *"index versions"*) exit 1;;
+  *six==1.15.0|*:all:*crypto==3.1|*:all:*crypto==3.2|*:all:*crypto==3.10|*:all:*numpy==1.19.0|*:all:*numpy==1.20.0|*:all:*gone==1.0|*:all:*gone==0.9)
+    echo "$@" >> "$(dirname "$0")/log";;
+  *) exit 1;;
+esac
+""")
+            stub.chmod(0o755)
+            (Path(d) / "req.txt").write_text("\n".join(lines) + "\n")
             out = subprocess.run(["bash", "-c", pins.requirements(f"{d}/req.txt", "--no-deps")], capture_output=True,
                                  text=True, env={**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}).stdout
-            installed = (Path(d) / "log").read_text().split()
-        self.assertIn("numpy==1.19.0", installed)
-        self.assertIn("six==1.15.0", installed)
-        self.assertIn("PW_SKIP bad==1.0", out)
+            return out.splitlines(), [l.split()[-1] for l in (Path(d) / "log").read_text().splitlines()]
+
+    def test_a_pin_that_cannot_be_installed_takes_the_nearest_version_that_can(self):
+        out, installed = self.install("crypto==2.9.2", "numpy==1.19.0rc2", "gone==1.2", "six==1.15.0")
+        self.assertEqual(installed, ["crypto==3.1", "numpy==1.19.0", "gone==1.0", "six==1.15.0"])
+        self.assertEqual(out, ["PW_PIN crypto==2.9.2 -> 3.1", "PW_PIN numpy==1.19.0rc2 -> 1.19.0",
+                               "PW_PIN gone==1.2 -> 1.0"])
+
+    def test_a_line_with_no_version_to_fall_back_to_is_skipped(self):
+        out, installed = self.install("bad==1.0", "crypto>=2", "six==1.15.0")
+        self.assertEqual(installed, ["six==1.15.0"])
+        self.assertEqual(out, ["PW_PIN bad==1.0 -> skipped", "PW_PIN crypto>=2 -> skipped"])
+
+    def test_changed_pins_reach_the_build_result(self):
+        import pins
+        case = {"set": "bugsinpy", "repo": "x/proj", "pins": {"python": "3.8", "requirements": ["a==1"], "setup": ["make"]}}
+
+        def step(image, cmd, *_, **__):
+            return cmd != "make", "noise\nPW_PIN a==1 -> 1.1\nPW_PIN b==1 -> skipped\n" if "a==1" in cmd else "", image + "+"
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(pins, "sandbox") as sb, \
+                mock.patch.object(pins, "base_image"), \
+                mock.patch.object(pins, "verify", return_value={"ok": True, "variant": {}}):
+            sb.checkout_image.return_value = "img"
+            sb.build_step.side_effect = step
+            r = pins.build(case, Path(d), "t.py")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["changed_pins"], ["a==1 -> 1.1", "b==1 -> skipped", "setup: make -> failed"])
+
+    def test_changed_pins_reach_the_case_result(self):
+        spec = importlib.util.spec_from_file_location("bench_hunt", Path(prove.BENCH) / "hunt.py")
+        bench_hunt = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bench_hunt)
+        case = {"id": "x-1", "set": "bugsinpy", "repo": "x/proj", "test_files": ["t.py"]}
+        built = {"ok": False, "reason": "no tests collected", "changed_pins": ["a==1 -> skipped"]}
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "t.py").write_text("")
+            with mock.patch.object(prove, "checkout_for", return_value=Path(d)), \
+                    mock.patch.object(prove.pins, "build", return_value=built):
+                r = bench_hunt.run_case(case, {}, "")
+                group = prove.run_group([case], None, None)
+        self.assertEqual((r["verdict"], r["changed_pins"]), ("env_failed", ["a==1 -> skipped"]))
+        self.assertEqual(group[0]["changed_pins"], ["a==1 -> skipped"])
 
     def test_bugsinpy_installs_the_project_when_setup_does_not(self):
         import pins

@@ -111,7 +111,7 @@ def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
     res: dict = {"id": case["id"], "set": case["set"], "stage": stage}
     try:
         e = environment(case, work, None)
-        res["env_seconds"] = e["env_seconds"]
+        res["env_seconds"], res["changed_pins"] = e["env_seconds"], e.get("changed_pins", [])
         if "verdict" in e:
             res.update(verdict=e["verdict"], detail=e.get("detail", ""))
             return res
@@ -287,7 +287,8 @@ def main() -> int:
         results.append(r)
         print(f"{r['verdict']:<12} found={r.get('found', False)!s:<5} e2e={r.get('e2e', False)!s:<5} "
               f"cand={r.get('candidates', 0):>2} repro={r.get('reproduced', 0)} pass={r.get('proven_pass', 0)} "
-              f"${r['cost']['cost_usd']:.2f} {r['seconds']:>5}s  {case['id']}", *r.get("errors", []), sep="\n  ERROR ", flush=True)
+              f"${r['cost']['cost_usd']:.2f} {r['seconds']:>5}s  {case['id']}", *(f"  PIN {c}" for c in r.get("changed_pins", [])),
+              *(f"  ERROR {e}" for e in r.get("errors", [])), sep="\n", flush=True)
         out.write_text(json.dumps({"summary": summarize(results), "cases": results}, indent=2) + "\n")
     summary = summarize(results, left)
     out.write_text(json.dumps({"summary": summary, "cases": results, "budget": budget}, indent=2) + "\n")
