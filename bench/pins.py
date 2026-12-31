@@ -7,7 +7,8 @@ their time, which Patchwork's own env layer (Python 3.10+, newest compatible rel
 them. So the gate builds what each benchmark itself pins, and scores the hunters, not the env layer:
 
 - BugsInPy: the case's `pins` (build_external.py pins): bug.info's Python, the bug's frozen
-  requirements (installed --no-deps, one by one when the set fails) and its setup.sh lines.
+  requirements (installed --no-deps, one by one when the set fails, the nearest version standing in
+  for a pin that can't be installed) and its setup.sh lines.
 - SWT-bench Lite: the instance's SWE-bench version (looked up once on HuggingFace and cached in
   bench/results), then that version's SWE-bench spec from bench/swe_specs.json: Python, packages,
   pip_packages, pre_install and install. Django runs its own runner (oracle's `django` variant).
@@ -118,16 +119,30 @@ def pip(args: list[str]) -> str:
     return "python -m pip install " + " ".join(shlex.quote(a) for a in args)
 
 
+# near "<name>==<pin>" <pip flags>: install the version closest to a pin that can't be installed (no build
+# for this machine, or gone from PyPI): the next ones up, then the next ones down. Ready-built packages
+# only, as the pin has usually just failed to compile.
+NEAR = r"""near() {
+  l=$1; shift
+  echo "$l" | grep -Eqx '[A-Za-z0-9._-]+(\[[^]]*\])?==[0-9][0-9A-Za-z.]*' || return 1
+  for v in $(python -m pip index versions "${l%%[[=]*}" | sed -n 's/^Available versions: //p' | python -c '
+import sys
+from pip._vendor.packaging.version import parse
+pin, known = parse(sys.argv[1]), sorted(map(parse, sys.stdin.read().replace(",", " ").split()))
+print(*[v for v in known if v > pin], *[v for v in reversed(known) if v < pin])' "${l#*==}"); do
+    python -m pip install -q "$@" --only-binary :all: "${l%%==*}==$v" && echo "PW_PIN $l -> $v" && return
+  done
+  return 1
+}
+"""
+
+
 def requirements(path: str, flags: str = "") -> str:
-    """Install a requirements file whole, or line by line when one line can't be installed (a
-    package that needs a system library, or a pin that left PyPI): the rest still goes in. A
-    pre-release pin with no wheel for this Python (BugsInPy's numpy==1.19.0rc2) falls back to its
-    final release before it is skipped."""
-    final = "sed -E 's/(==[0-9]+(\\.[0-9]+)*)(rc|a|b|\\.dev)[0-9]+$/\\1/'"
-    return (f"python -m pip install -q {flags} -r {path} || grep -Ev '^\\s*(#|-|$)' {path} | while read -r l; do "
-            f"python -m pip install -q {flags} \"$l\" || {{ f=$(echo \"$l\" | {final}); "
-            f"[ \"$f\" != \"$l\" ] && python -m pip install -q {flags} \"$f\" && echo \"PW_FINAL $f\"; }} "
-            f"|| echo \"PW_SKIP $l\"; done")
+    """Install a requirements file whole, or line by line when one line can't be installed: a pin then
+    takes the nearest version that can be, and a line with none is skipped. Each prints a PW_PIN line,
+    which build() reports."""
+    return (f"{NEAR}python -m pip install -q {flags} -r {path} || grep -Ev '^\\s*(#|-|$)' {path} | while read -r l; do "
+            f"python -m pip install -q {flags} \"$l\" || near \"$l\" {flags} || echo \"PW_PIN $l -> skipped\"; done")
 
 
 def linked(cmd: str) -> str:
@@ -213,7 +228,8 @@ def build(case: dict, checkout: Path, test_file: str) -> dict:
     python, steps, runner = (bugsinpy_steps if case["set"] == "bugsinpy" else swt_steps)(case, Path(checkout))
     steps += [{"name": "pytest", "cmd": "python -c 'import pytest' 2>/dev/null || " + pip(["-q", "pytest"])}] \
         if runner == "pytest" else []
-    result: dict = {"repo": case["repo"], "python": python, "pinned": True, "warm": False, "steps": []}
+    result: dict = {"repo": case["repo"], "python": python, "pinned": True, "warm": False, "steps": [],
+                    "changed_pins": []}  # what differs from the pins: versions swapped, lines skipped, steps failed
     sandbox.ensure_proxy()
     volume = f"pw-cache-{uuid.uuid4().hex[:12]}"
     wip: list[str] = []
@@ -228,6 +244,7 @@ def build(case: dict, checkout: Path, test_file: str) -> dict:
                 image = new
             result["steps"].append({"name": s["name"], "ok": ok, "seconds": round(time.monotonic() - st, 1),
                                     **({} if ok else {"tail": out[-800:]})})
+            result["changed_pins"] += re.findall(r"(?m)^PW_PIN (.*)$", out) + ([] if ok else [f"{s['name']} -> failed"])
             if not ok and s["name"] == "venv":
                 break
         v = verify(image, test_file, runner)

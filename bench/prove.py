@@ -102,19 +102,20 @@ def environment(first: dict, work: Path, propose) -> dict:
     except Exception as e:  # one repo's docker failure must not end the whole bench
         build = {"ok": False, "reason": f"{type(e).__name__}: {e}"[:300]}
     env_seconds = round(time.monotonic() - start)
+    changed = {"changed_pins": build["changed_pins"]} if build.get("changed_pins") else {}
     if not build.get("ok"):
         out = (build.get("verify") or {}).get("out", "")
         errors = "\n".join(l for l in out.splitlines() if l.startswith(("E   ", "ImportError", "ModuleNotFoundError")))
         tail = next((st.get("tail", "") for st in build.get("steps", []) if not st.get("ok")), "") \
             or errors or out
-        return {"verdict": "env_failed", "env_seconds": env_seconds,
+        return {"verdict": "env_failed", "env_seconds": env_seconds, **changed,
                 "detail": (build.get("reason", "") + ("\n" + tail[-600:] if tail else ""))}
     image = build["image"] if build.get("pinned") else \
         sandbox.checkout_image(build["image"], repo)  # a warm cache hit holds another commit's source
     tools = impact.tools(image, repo)
     return {"repo": repo, "image": image, "tools": tools, "variant": build["verify"]["variant"],
             "images": [image] + ([tools] if tools != image else []), "env_seconds": env_seconds,
-            "warm": build.get("warm")}
+            "warm": build.get("warm"), **changed}
 
 
 def run_group(cases: list[dict], propose, trials: int | None) -> list[dict]:
@@ -125,7 +126,7 @@ def run_group(cases: list[dict], propose, trials: int | None) -> list[dict]:
         e = environment(cases[0], work, propose)
         if "verdict" in e:
             return [{"id": c["id"], "set": c["set"], "verdicts": [e["verdict"]], "ok": False,
-                     "env_seconds": e["env_seconds"], **({"detail": e["detail"]} if "detail" in e else {})}
+                     "env_seconds": e["env_seconds"], **{k: e[k] for k in ("detail", "changed_pins") if k in e}}
                     for c in cases]
         repo, image, tools, variant, env_seconds = e["repo"], e["image"], e["tools"], e["variant"], e["env_seconds"]
         images = e["images"]
@@ -145,6 +146,7 @@ def run_group(cases: list[dict], propose, trials: int | None) -> list[dict]:
                             "verdicts": verdicts if n > 1 else verdicts[:1],
                             "counts": {v: verdicts.count(v) for v in sorted(set(verdicts))},
                             "expect": case.get("expect"), "env_seconds": env_seconds, "warm": build.get("warm"),
+                            **({"changed_pins": e["changed_pins"]} if "changed_pins" in e else {}),
                             "seconds": round(time.monotonic() - t),
                             **{k: last[k] for k in ("candidates", "failures", "hunks", "impact", "lint", "detail", "node")
                                if k in last}})
