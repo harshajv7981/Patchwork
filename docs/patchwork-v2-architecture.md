@@ -2,6 +2,8 @@
 
 Date: 2026-12-04. Scope: a ground-up rebuild of `harshajv7981/Patchwork`. The mission stays the same: find real bugs in other people's Python code, prove each one with an executable test, fix it, and deliver the fix through the right channel (a public issue/PR, a private client report, or a private bounty queue). Every internal subsystem is open for replacement.
 
+**Strict requirement (operator, 2027-01-01): AI projects first.** In any 10 new public submissions in a row, at least 7 go to AI projects. `policy.py` enforces this and nothing overrides it: when no AI repo has a proven finding and the other-repo allowance is used up, the run submits nothing. An *AI project* is one whose main purpose is building, training, serving, evaluating or applying AI models: model libraries, inference servers, agent frameworks, RAG, LLM apps and tools. A general project with one optional AI feature does not count. The rule covers the `oss` adapter only, not client audits or bounty work.
+
 ---
 
 ## 1. Repository audit and bottleneck diagnosis
@@ -160,19 +162,19 @@ Control rule: **stages never call each other and never write outside their sandb
 
 **`events.py`: the event log.**
 - Format: one JSON object per line in `state/events/YYYY-MM.jsonl`: `{seq, ts (UTC, RFC 3339), type, key, data, prev, hash}`. `hash = sha256(prev || canonical_json(body))`.
-- Event types: `RepoDiscovered`, `RepoGated{verdict, cla_url, ai_policy, guard}`, `EnvBuilt{image_digest, recipe_hash}|EnvFailed{reason, ttl}`, `CandidateFound{fp, generator}`, `Proven{fp, oracle_report}`, `Dropped{fp, reason}`, `Deferred{fp}`, `Reviewed{fp, verdicts}`, `WriteIntent{op, marker}`, `WriteConfirmed{op, url, number}`, `ItemStatus{id, status}`, `MaintainerEvent{id, kind}`.
+- Event types: `RepoDiscovered{is_ai}`, `RepoGated{verdict, cla_url, ai_policy, guard}`, `EnvBuilt{image_digest, recipe_hash}|EnvFailed{reason, ttl}`, `CandidateFound{fp, generator}`, `Proven{fp, oracle_report}`, `Dropped{fp, reason}`, `Deferred{fp}`, `Reviewed{fp, verdicts}`, `WriteIntent{op, marker}`, `WriteConfirmed{op, url, number}`, `ItemStatus{id, status}`, `MaintainerEvent{id, kind}`.
 - At load time, verify the chain. Rebuild an in-memory SQLite (`repos`, `items`, `findings`, `writes`) by folding the events. A full replay of ten thousand events takes under 100 ms.
 - Writes go through `fsync` on append. The runner commits `state/` after every stage boundary as well as at job end, so a killed job loses at most one stage.
 
 **`policy.py`: pure functions over the projection.**
-`may_submit(proj, repo, now_utc) -> Allow | Refuse(reason)`. It enforces the daily cap (UTC day), one open item per repo, at most 2 new repos per rolling 7 days, do-not-contact, a 14-day audit cool-down, review and CI round limits, and a pacing minimum of 1 s between content-creating writes. GitHub's secondary limits cap these at about 80 per minute and 500 per hour. No I/O. These functions are property-tested.
+`may_submit(proj, repo, now_utc) -> Allow | Refuse(reason)`. It enforces the daily cap (UTC day), one open item per repo, at most 2 new repos per rolling 7 days, the AI share (a repo that is not an AI project is refused if 3 of the last 9 new submissions already went to such repos, and a repo with no `is_ai` label counts as not AI; trusted repos are not exempt, while work on items already open is not a new submission), do-not-contact, a 14-day audit cool-down, review and CI round limits, and a pacing minimum of 1 s between content-creating writes. GitHub's secondary limits cap these at about 80 per minute and 500 per hour. No I/O. These functions are property-tested.
 
-**`discover.py`.** One GraphQL search (`language:Python stars:>N pushed:>now-30d archived:false fork:false`), then aliased batches of about 20 repos fetching languages, README blob, open PR count, and the last 100 closed PRs with `authorAssociation`. Results are cached with an ETag for 7 days. Per repo:
+**`discover.py`.** GraphQL searches with the base query `language:Python stars:>N pushed:>now-30d archived:false fork:false`: one per AI topic (`llm`, `ai-agents`, `rag`, `machine-learning`, `deep-learning`, `generative-ai`, `mcp`), merged, plus one without a topic for the other-repo allowance. Then aliased batches of about 20 repos fetching languages, topics, README blob, open PR count, and the last 100 closed PRs with `authorAssociation`. Results are cached with an ETag for 7 days. Per repo:
 - prior `Beta(α₀, β₀)` from the outsider merge rate, sample-size weighted with α₀+β₀ = 10
 - posterior adds our own merged / rejected counts
 - score = Thompson sample × Python-share × English flag × (1 − backlog penalty)
 
-The run takes the top K that pass `policy.may_submit`. Language detection drops `langdetect` for a CJK-ratio check plus a `fasttext` lid.176 model check, so the backend import disappears.
+Topics are set by the repo itself, so they only find candidates: the small model reads the description and README and sets `is_ai` by the definition at the top of this document. AI repos are ranked first and the rest only fill slots they leave empty. The run takes the top K that pass `policy.may_submit`. Language detection drops `langdetect` for a CJK-ratio check plus a `fasttext` lid.176 model check, so the backend import disappears.
 
 **`gate.py`.** A deterministic pass first: CONTRIBUTING, AI_POLICY, CODE_OF_CONDUCT, `.github/` templates, and a YAML parse of `.github/workflows/*` for known guard actions and close-PR jobs. CLA detection uses `cla-assistant`, `CLA` check names and `easycla`. Then one structured-output call to the small model returns `{ai_stance: ban|conditional|silent, disclosure_rules, issue_first: bool, outside_contribs: bool}`. Cached by the tree SHA of the policy files. Verdicts are `dnc`, `draft_gated` or `open`.
 
@@ -273,8 +275,8 @@ Patchwork/
 - **Gate:** bench runs headless on Actions in under 90 minutes. A baseline number is recorded for the current skill on `history` and `negative`.
 
 ### Phase 1: kernel (events, policy, outbox, CLI)
-- One-time migration `state.json → events` (synthetic `Imported` events), with the 23 items reconciled against GitHub by URL.
-- Property tests: for any generated event history, `policy.may_submit` equals the reference implementation ported from `state.py` (except the UTC-day fix). Hash-chain tampering is always detected.
+- One-time migration `state.json → events` (synthetic `Imported` events), with the 23 items reconciled against GitHub by URL and their repos labelled `is_ai`, so the AI share counts past submissions.
+- Property tests: for any generated event history, `policy.may_submit` equals the reference implementation ported from `state.py` (except the UTC-day fix and the AI share, which v1 does not have and which gets its own property test). Hash-chain tampering is always detected.
 - Fault-injection test: kill the outbox at each of the 4 steps, 1,000 random runs; zero duplicate writes against a fake GitHub.
 - **Gate:** 100% policy equivalence on the replayed history; 0 duplicate writes; log replay of 10k events in under 100 ms.
 
@@ -302,9 +304,12 @@ Patchwork/
   - SWT-Lite F→P of at least 45%.
 
 ### Phase 5: watch and delivery
+- `discover.py` and `gate.py`, including the `is_ai` label and the AI share in `policy.py`.
 - Notifications poller workflow; the `oss`, `client` and `bounty` adapters.
 - Shadow mode for 14 days: v2 runs `--dry-run` alongside the live skill on the same discovered repos.
 - **Gate:**
+  - `is_ai` matches a manual label on at least 45 of 50 discovered repos.
+  - At least 80% env success on 50 discovered AI repos. They pull in heavy packages (torch, CUDA wheels) and some need a GPU, so the Phase 2 result does not carry over.
   - v2 proves at least as many findings as v1 on the same repos.
   - Watch latency p95 under 20 minutes.
   - Every v2 draft passes operator spot review.
@@ -314,7 +319,7 @@ Patchwork/
 - Switch the runner repo's workflows to `patchwork run` / `patchwork watch`, then delete `backend/`, `frontend-lovable/`, `benchmarks/`, `requirements.txt`, `setup.sh`, `Dockerfile.sandbox`, the old skills' `scripts/`, `ROADMAP.md` and `TODO.md`.
 - **Gate (30 days live):**
   - Merge rate among decided items of at least 82%, the v1 baseline.
-  - Zero policy violations (cap, do-not-contact, security-public), checked by a nightly audit query over the event log.
+  - Zero policy violations (cap, AI share, do-not-contact, security-public), checked by a nightly audit query over the event log.
   - Zero duplicate GitHub writes.
   - Bench green on every prompt or model change.
 
