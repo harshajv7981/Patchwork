@@ -1,7 +1,8 @@
 """The bot's bug-hunter lens, kept as one generator of four. It now has to return a failing test,
 not a narrative: the model reads the scope's source and replies with a pytest file, the sandbox
 runs it once, and only tests that fail become candidates. Each piece is then read again, told the
-bugs already found in it: left alone, every read stops at the same easy ones.
+bugs already found in it: left alone, every read stops at the same easy ones. A small scope that gave
+few bugs is read on after that: one read misses a bug that the next may find, and it costs little.
 
 With ctx.issue set (a bug report, as in SWT-bench) the same lens writes a reproduction test for
 that report instead, reading the files most similar to the report (BM25 over the repo's .py files,
@@ -20,6 +21,7 @@ from patchwork.prove import oracle
 
 BATCH = 20_000  # characters of source per model call
 READS = 3  # of one piece
+LOOKS, ENOUGH = 12, 6  # a scope read fewer times than LOOKS, with fewer bugs than ENOUGH, is read on
 RETRIEVE = 100_000  # ~27k tokens
 RUNNER_NOTE = {"django": (
     "This project's tests run with Django's own runner (tests/runtests.py), not pytest: write the test "
@@ -117,15 +119,22 @@ def hunt(ctx: Context) -> Iterator[Candidate]:
         prompt, h = llm.render("hunt_lens", repo=ctx.repo, sources=src, test_dir=ctx.test_dir or ".")
         evidence = {"files": re.findall(r'<file path="(.*?)">', src)}
         pieces.append((i, prompt, h, evidence, []))
-    for n in range(READS):  # every piece's first read before any second
-        going = []
-        for i, prompt, h, evidence, known in pieces:
+    going, n, reads = pieces, 0, 0
+    while going:  # every piece's first read before any second
+        n += 1
+        on = []
+        for piece in going:
+            i, prompt, h, evidence, known = piece
             again = ""
             if known:
                 again, h = llm.render("hunt_lens_again", found="\n\n".join(c.check_source for c in known))
-            found = converse(ctx, "lens", prompt + again, h, "", f"lens{i}_{n + 1}" if n else f"lens{i}", evidence)
+            found = converse(ctx, "lens", prompt + again, h, "", f"lens{i}_{n}" if n > 1 else f"lens{i}", evidence)
             yield from found
             new = [c for c in found if c.fp not in {k.fp for k in known}]
-            if new or n == 0:  # a first read that finds nothing gets one more
-                going.append((i, prompt, h, evidence, known + new))
-        pieces = going
+            known += new
+            if n < READS and (new or n == 1):  # a first read that finds nothing gets one more
+                on.append(piece)
+        reads += len(going)
+        if not on and reads < LOOKS and len({c.fp for p in pieces for c in p[-1]}) < ENOUGH:
+            on = pieces
+        going = on
