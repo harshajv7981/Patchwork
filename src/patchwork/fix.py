@@ -1,6 +1,7 @@
 """Fix a reproduced candidate. Architecture §4.2 `fix.py`.
 
   fix(ctx, cand, test_patch, notes="") -> {verdict: fixed | unfixed | docs_only, fix_patch, report, rounds, tried}
+  nearby(ctx, cand, test_patch, fixed) -> {verdict: fixed | none | unfixed, tried, fix_patch, test, output}
   same_bug(ctx, test_patch, test_path, fixes) -> fp of the finding whose fix already covers this one
 
 Localize from the failing frame and the target, ask the model for PATCHES candidate fixes in
@@ -10,6 +11,10 @@ and the linter), and keep the smallest proven fix. Up to ROUNDS rounds, each tol
 round's fixes failed. `notes` carries a reviewer's REVISE request into the first round.
 
 A documented example that only documentation edits put right is a wrong doc, not a bug: "docs_only".
+
+The finding's test can show one place of several with the same mistake, and the oracle drops every
+hunk that test doesn't need. So nearby() asks for a second test, which must fail with the first fix in
+place, and proves the wider fix on both.
 """
 from __future__ import annotations
 
@@ -19,11 +24,11 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from patchwork.hunt import Candidate, Context
+from patchwork.hunt import Candidate, Context, failing, feedback, new_file_patch, only, test_path
 from patchwork.hunt.llm_lens import UNIT, place, rank
 from patchwork.prove import minimize, oracle
 
-PATCHES, ROUNDS, MAX_SHOWN = 3, 3, 60_000
+PATCHES, ROUNDS, NEARBY, MAX_SHOWN = 3, 3, 2, 60_000
 EDIT = re.compile(r"<<<<<<< SEARCH[ \t]+(\S+)[ \t]*\n(.*?)\n?=======[ \t]*\n(.*?)\n?>>>>>>> REPLACE", re.S)
 
 
@@ -215,3 +220,45 @@ def fix(ctx: Context, cand: Candidate, test_patch: str, test_path: str, notes: s
         history += f"\n\nRound {rnd} produced:\n" + "\n---\n".join(dict.fromkeys(why)) + \
                    "\n\nWrite a different fix."
     return {"verdict": "unfixed", "fix_patch": "", "report": None, "rounds": ROUNDS, "tried": tried}
+
+
+def nearby(ctx: Context, cand: Candidate, test_patch: str, fixed: dict) -> dict:
+    """A fix that also covers the code near `fixed` with the same mistake, with the test that shows it."""
+    from patchwork import llm
+    spans = shown(ctx, cand)
+    prompt, h = llm.render("fix_nearby", repo=ctx.repo, test=cand.check_source, fix=fixed["fix_patch"],
+                           sources=sources(ctx, spans))
+    path = test_path(ctx, f"{cand.fp[:12]}_near")
+    target = oracle.relpath(path, ctx.variant["cwd"])
+    tried: list[str] = []
+    history = ""
+    for _ in range(NEARBY):
+        reply = llm.ask(ctx.llm, prompt + history, stage="fix.nearby", tier="large", fp=cand.fp,
+                        prompt_name="fix_nearby", prompt_hash=h)
+        if not EDIT.search(reply):
+            return {"verdict": "none", "tried": tried}
+        patch, test = to_patch(ctx.checkout, reply, spans), llm.block(reply) or ""
+        if patch is None:
+            tried.append("the edits didn't apply (SEARCH text not found exactly once, or a test file)")
+        elif "def test" not in test:
+            tried.append("no ```python block with a test")
+        else:
+            files = oracle.overlay(ctx.checkout, [new_file_patch(path, test), fixed["fix_patch"]])
+            runs = oracle.pytest_runs(ctx.image, files, [target], 1, ctx.variant)
+            bad = failing(runs[0] if runs else {})
+            if not bad:
+                tried.append("with the first fix applied, your test did not fail on an assertion or an exception "
+                             f"from the package:\n{feedback(runs[0] if runs else {})}")
+            else:
+                node, result = next(iter(bad.items()))
+                test = only(test, node.split(".py::", 1)[-1].split("[")[0])
+                rep = oracle.prove(ctx.image, ctx.checkout, test_patch + new_file_patch(path, test), patch,
+                                   variant=ctx.variant, tools_image=ctx.image)
+                if rep["verdict"] == "proven" and any(k.startswith(target) for k in rep["candidates"]):
+                    return {"verdict": "fixed", "tried": tried, "fix_patch": rep["fix"], "report": rep, "test": test,
+                            "output": result.get("text", "")[-1200:]}
+                tried.append(f"the checks rejected the wider fix ({rep['verdict']}: {rep.get('detail', '')[:400]})"
+                             if rep["verdict"] != "proven" else "your test passes on the original code")
+        history = (f"\n\nYou replied:\n{reply[-6000:]}\n\nThat didn't work: {tried[-1]}\n\n"
+                   "Reply with a corrected test and the whole fix, or NONE.")
+    return {"verdict": "unfixed", "tried": tried}

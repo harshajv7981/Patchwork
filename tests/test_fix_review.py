@@ -189,14 +189,78 @@ class Fixing(unittest.TestCase):
             self.assertIsNone(fix.same_bug(ctx, "TP", "t.py", {"fp1": "A"}))
 
 
+class Nearby(unittest.TestCase):
+    """The same mistake near a proven fix: it counts only with a test that fails with the first fix in place."""
+    SRC = "def mean(xs):\n    return sum(xs) / (len(xs) - 1)\n\n\ndef rate(xs):\n    return max(xs) / (len(xs) - 1)\n"
+    WIDE = GOOD + GOOD.replace("sum(", "max(")
+    TEST = "```python\ndef test_rate():\n    assert rate([2]) == 2\n\n\ndef test_fine():\n    assert 1\n```\n"
+
+    def ask(self, replies, failing=("test_rate",), proven=("proven",), near=True):
+        root, cand, ctx = setup()
+        (root / "calc/stats.py").write_text(self.SRC)
+        first = {"verdict": "fixed", "fix_patch": fix.to_patch(root, GOOD)}
+        self.prompts, self.proofs, self.runs = [], [], []
+        left, verdicts = iter(replies), iter(proven)
+        ctx.llm = lambda p, **k: self.prompts.append(p) or next(left)
+
+        def runs(image, files, targets, n, variant=None):
+            self.runs.append(files)
+            return [{f"{targets[0]}::{t}": {"outcome": "failure" if t in failing else "passed", "text": "E  boom"}
+                     for t in ("test_rate", "test_fine")}]
+
+        def prove(image, checkout, test_patch, patch, **k):
+            self.proofs.append((test_patch, patch))
+            return {"verdict": next(verdicts), "fix": patch,
+                    "candidates": ["tests/test_pw_fp.py::test_m"] + ["tests/test_pw_fp_near.py::test_rate"] * near}
+        with mock.patch.object(fix.oracle, "pytest_runs", runs), mock.patch.object(fix.oracle, "prove", prove):
+            return fix.nearby(ctx, cand, hunt.new_file_patch("tests/test_pw_fp.py", cand.check_source), first)
+
+    def test_a_second_place_with_its_own_failing_test_widens_the_fix(self):
+        out = self.ask([self.TEST + self.WIDE])
+        self.assertEqual(out["verdict"], "fixed")
+        self.assertIn("+    return max(xs) / len(xs)", out["fix_patch"])
+        self.assertIn("+    return sum(xs) / len(xs)", out["fix_patch"])
+        ran = self.runs[0]  # the new test ran with the first fix in place, not the wider one
+        self.assertIn(b"return sum(xs) / len(xs)", ran["calc/stats.py"])
+        self.assertIn(b"return max(xs) / (len(xs) - 1)", ran["calc/stats.py"])
+        self.assertIn("def test_rate", out["test"])
+        self.assertNotIn("test_fine", out["test"])  # only what the first fix leaves failing
+        both, _ = self.proofs[0]  # proven on both tests, or the part only the second needs is dropped
+        self.assertIn("+def test_m", both)
+        self.assertIn("+def test_rate", both)
+
+    def test_nothing_nearby_costs_one_call(self):
+        self.assertEqual(self.ask(["NONE: `rate` divides by a count that is never zero."])["verdict"], "none")
+        self.assertEqual((len(self.prompts), self.runs, self.proofs), (1, [], []))
+        self.assertIn("+    return sum(xs) / len(xs)", self.prompts[0])  # the model sees the first fix
+
+    def test_a_test_the_first_fix_already_passes_shows_nothing_new(self):
+        out = self.ask([self.TEST + self.WIDE, "NONE"], failing=())
+        self.assertEqual((out["verdict"], self.proofs), ("none", []))
+        self.assertIn("did not fail", self.prompts[1])
+
+    def test_a_wider_fix_that_is_not_proven_is_dropped(self):
+        out = self.ask([self.TEST + self.WIDE] * fix.NEARBY, proven=["breaks_tests"] * fix.NEARBY)
+        self.assertEqual(out["verdict"], "unfixed")
+        self.assertIn("breaks_tests", self.prompts[-1])
+        out = self.ask([self.TEST + self.WIDE] * fix.NEARBY, proven=["proven"] * fix.NEARBY, near=False)
+        self.assertEqual(out["verdict"], "unfixed")  # the new test passes on the original code: not this bug
+
+    def test_unusable_edits_or_no_test_get_another_try(self):
+        self.assertEqual(self.ask([self.TEST + self.WIDE.replace("max(", "min("), self.TEST + self.WIDE])["verdict"], "fixed")
+        self.assertEqual(self.ask([self.WIDE, self.TEST + self.WIDE])["verdict"], "fixed")
+
+
 class Review(unittest.TestCase):
-    def run_panel(self, verdicts, security=False, refix=None):
+    def run_panel(self, verdicts, security=False, refix=None, near={"verdict": "none"}):
         root, cand, ctx = setup()
         cand.evidence["security"] = security
         replies = iter(verdicts)
-        ctx.llm = lambda *a, **k: '{"verdict": "%s", "notes": "n"}' % next(replies)
+        self.prompts = []
+        ctx.llm = lambda p, **k: self.prompts.append(p) or '{"verdict": "%s", "notes": "n"}' % next(replies)
         fixed = {"verdict": "fixed", "fix_patch": "P"}
-        with mock.patch.object(review.fixer, "fix", return_value=refix or fixed) as again:
+        with mock.patch.object(review.fixer, "fix", return_value=refix or fixed) as again, \
+                mock.patch.object(review.fixer, "nearby", return_value=near) as self.nearby:
             return review.review(ctx, cand, "TP", "t.py", fixed), again
 
     def test_both_must_pass(self):
@@ -213,6 +277,26 @@ class Review(unittest.TestCase):
         out, _ = self.run_panel(["REVISE", "PASS"], refix={"verdict": "unfixed"})
         self.assertEqual(out["verdict"], "FAIL")
 
+    WIDE = {"verdict": "fixed", "tried": [], "fix_patch": "WIDER", "test": "def test_second():\n    assert 0\n", "output": "boom2"}
+
+    def test_a_wider_fix_needs_both_judges_too(self):
+        out, _ = self.run_panel(["PASS"] * 4, near=self.WIDE)
+        self.assertEqual((out["verdict"], out["fixed"]["fix_patch"], out["nearby"]["verdict"]), ("PASS", "WIDER", "PASS"))
+        for text in ("def test_m", "def test_second", "boom2", "WIDER"):
+            self.assertIn(text, self.prompts[-1])
+
+    def test_a_rejected_wider_fix_leaves_the_first_one_passed(self):
+        for last in ("FAIL", "REVISE"):
+            out, _ = self.run_panel(["PASS", "PASS", "PASS", last], near=self.WIDE)
+            self.assertEqual((out["verdict"], out["fixed"]["fix_patch"], out["nearby"]["verdict"]), ("PASS", "P", "FAIL"))
+            self.assertEqual(len(out["judges"]), 2)  # the first fix's own
+
+    def test_only_a_passed_fix_is_widened(self):
+        self.run_panel(["PASS", "FAIL"])
+        self.nearby.assert_not_called()
+        out, _ = self.run_panel(["PASS", "PASS"])
+        self.assertEqual((out["fixed"]["fix_patch"], out["nearby"]["verdict"], len(self.prompts)), ("P", "none", 2))
+
     def test_judges_see_how_the_project_is_used(self):
         root, cand, ctx = setup()
         for name, text in {"README.md": "Run `calc FILE`.", "README.docker.md": "docker",
@@ -223,7 +307,8 @@ class Review(unittest.TestCase):
             (root / name).write_text(text)
         prompts = []
         ctx.llm = lambda p, **k: prompts.append(p) or '{"verdict": "PASS"}'
-        review.review(ctx, cand, "TP", "t.py", {"fix_patch": fix.to_patch(root, GOOD)})
+        with mock.patch.object(review.fixer, "nearby", return_value={"verdict": "none"}):
+            review.review(ctx, cand, "TP", "t.py", {"fix_patch": fix.to_patch(root, GOOD)})
         self.assertEqual(len(prompts), 2)
         for p in prompts:
             self.assertIn("Run `calc FILE`.", p)

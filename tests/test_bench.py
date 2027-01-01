@@ -266,7 +266,7 @@ esac
                  mock.patch.multiple(b.fix, same_bug=lambda ctx, test, path, fixes: same if same in fixes else None, fix=lambda ctx, c, *a: fixed.append(int(c.fp)) or {
                      "verdict": "fixed", "tried": []}), \
                  mock.patch.object(b.review, "review", lambda ctx, c, *a: {
-                     "verdict": next(reviews), "judges": [], "fixed": {"fix_patch": c.fp}}):
+                     "verdict": next(reviews), "judges": [], "fixed": {"fix_patch": c.fp}, "nearby": {"verdict": "none"}}):
                 r = b.run_case({"id": "x", "set": "bugsinpy", "repo": "o/r"}, {}, "", stage)
             self.assertEqual(r["verdict"], "hunted", r.get("detail"))
             return r, fixed
@@ -276,6 +276,7 @@ esac
         r, fixed = run([no, yes, no, yes, yes], reviews=("FAIL", "PASS"))
         self.assertEqual((fixed, r["e2e"], r["e2e_late"]), ([2, 4], True, False))
         self.assertEqual([s["place"] for s in r["samples"]], [1, 2, 3, 4, 5])
+        self.assertEqual([s.get("nearby") for s in r["samples"]], [None, {"verdict": "none"}, None, {"verdict": "none"}, None])
         # a full run fixes the first 12, so a pass after them is listed apart and doesn't count
         late, fixed = run([no] * 12 + [yes])
         self.assertEqual((fixed, late["e2e"], late["e2e_late"]), ([13], False, True))
@@ -296,6 +297,12 @@ esac
         self.assertEqual((s["e2e"], s["e2e_late_ids"], s["proven_pass"], s["cost_per_proven_pass"]), (1, ["x"], 12, 1))
         self.assertIsNone(b.summarize([r])["bugsinpy"]["cost_per_proven_pass"])
         self.assertIn("0 of 0", b.labels([r]))
+        # the sheet shows the second test when the fix was widened for it
+        found = {"case": "x", "fp": "1", "target": "", "kind": "lens", "security": False, "test": "def test_a(): pass",
+                 "proven_pass": True, "nearby": {"verdict": "PASS", "test": "def test_b(): pass"}}
+        self.assertIn("def test_b", b.labels([{"samples": [found]}]))
+        found["nearby"]["verdict"] = "FAIL"
+        self.assertNotIn("def test_b", b.labels([{"samples": [found]}]))
 
     def test_own_test_lists_what_only_the_real_fix_passes(self):
         spec = importlib.util.spec_from_file_location("bench_hunt", Path(prove.BENCH) / "hunt.py")

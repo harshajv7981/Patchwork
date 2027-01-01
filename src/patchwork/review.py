@@ -1,6 +1,6 @@
 """Judge a proven finding before anyone sees it. Architecture §4.2 `review.py`.
 
-  review(ctx, cand, test_patch, test_path, fixed) -> {verdict: PASS | FAIL, rounds, judges, fixed}
+  review(ctx, cand, test_patch, test_path, fixed) -> {verdict: PASS | FAIL, rounds, judges, fixed, nearby}
 
 Two judges on the mid tier, each with the test, its output and the proven fix: a maintainer
 (would I merge this and thank the reporter?) and an adversarial critic (argue it isn't a real
@@ -9,11 +9,15 @@ the API, an input no ordinary use produces). Both also see how the project is us
 Both must say PASS. One REVISE cycle: the notes go back to fix.fix() and the new fix
 is judged once more. A security candidate also needs the exploitability judge to say an
 attacker can reach it through real entry points.
+
+A fix that passed is then widened to nearby code with the same mistake (fix.nearby). The wider one needs
+every judge's PASS as well; without it the first fix stands.
 """
 from __future__ import annotations
 
 import ast
 import re
+from dataclasses import replace
 from pathlib import Path
 
 from patchwork import fix as fixer
@@ -95,5 +99,15 @@ def review(ctx: Context, cand: Candidate, test_patch: str, test_path: str, fixed
                     "detail": "no proven fix after the reviewers' changes"}
         fixed, judges = again, judges + panel(ctx, cand, again)
     last = judges[-(3 if cand.evidence.get("security") else 2):]
-    ok = all(j["verdict"] == "PASS" for j in last)
-    return {"verdict": "PASS" if ok else "FAIL", "rounds": rounds, "judges": judges, "fixed": fixed}
+    if not all(j["verdict"] == "PASS" for j in last):
+        return {"verdict": "FAIL", "rounds": rounds, "judges": judges, "fixed": fixed}
+    near = wide = fixer.nearby(ctx, cand, test_patch, fixed)
+    if wide["verdict"] == "fixed":
+        both = replace(cand, check_source=f"{cand.check_source}\n\n# the same mistake nearby\n{wide['test']}",
+                       evidence=cand.evidence | {"output": f"{cand.evidence.get('output') or ''}\n\n{wide['output']}"})
+        more = panel(ctx, both, wide)
+        ok = all(j["verdict"] == "PASS" for j in more)
+        near = {"verdict": "PASS" if ok else "FAIL", "tried": wide["tried"], "test": wide["test"],
+                "first_fix": fixed["fix_patch"], "wider_fix": wide["fix_patch"], "judges": more}
+        fixed = wide if ok else fixed
+    return {"verdict": "PASS", "rounds": rounds, "judges": judges, "fixed": fixed, "nearby": near}
