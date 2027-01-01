@@ -149,7 +149,8 @@ def run_case(case: dict, budget: dict, issue: str, stage: str = "fix") -> dict:
                     s["fix"], s["fix_tried"] = f["verdict"], f["tried"]
                     if f["verdict"] == "fixed":
                         rv = review.review(ctx, c, rep["test_patch"], rep["test_path"], f)
-                        s |= {"review": rv["verdict"], "judges": rv["judges"], "fix_patch": rv["fixed"]["fix_patch"]}
+                        s |= {"review": rv["verdict"], "judges": rv["judges"], "fix_patch": rv["fixed"]["fix_patch"],
+                              "nearby": rv.get("nearby")}
                     s["proven_pass"] = s.get("review") == "PASS"
                     if s["proven_pass"]:
                         fixes[c.fp] = s["fix_patch"]
@@ -236,12 +237,14 @@ def labels(results: list[dict], n: int = 30) -> str:
            "", "Mark each one: put an x in exactly one box. A true bug is behaviour the project",
            "documents or clearly intends that the code gets wrong, reachable by a user.", ""]
     for i, s in enumerate(pick, 1):
+        near = s.get("nearby") or {}
+        second = f"\n\n# a second test, for the same mistake nearby\n{near['test'].rstrip()}" if near.get("verdict") == "PASS" else ""
         out += [f"## {i}. {s['case']}: `{s['target'] or '(no target)'}` ({s['kind']}{', security' if s['security'] else ''})",
                 "", "- [ ] true bug", "- [ ] not a bug", "- note: ", "",
                 f"Fails with `{s.get('exc')}` at `{s.get('frame')}`. "
                 + ("The benchmark's own fix also makes it pass." if hit(s)
                    else "The benchmark's own fix does not make it pass, so this is a different bug."),
-                "", "```python", s["test"].rstrip(), "```", "", "```diff", s.get("fix_patch", "").rstrip(), "```", "",
+                "", "```python", s["test"].rstrip() + second, "```", "", "```diff", s.get("fix_patch", "").rstrip(), "```", "",
                 *[f"> {j['judge'].removeprefix('review_')}: {j['verdict']}, {j['notes']}" for j in s.get("judges", [])], ""]
     return "\n".join(out)
 
