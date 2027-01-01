@@ -188,7 +188,7 @@ Topics are set by the repo itself, so they only find candidates: the small model
 1. `doctest.py`: run `pytest --doctest-modules --doctest-glob="*.md" --doctest-glob="*.rst"` over the package and docs. A failing documented example is the cheapest proof there is: the docs are the spec.
 2. `pbt.py`: agentic property-based testing following Maaz et al. Rank functions by size, internal ones included (tested through the public API that reaches them), then have the agent write Hypothesis properties: round-trip, idempotence, invariants stated in docstrings, and comparison against a reference oracle (stdlib, NumPy, an older version). Runs use `max_examples=500` and `deadline=None` inside the test sandbox. Shrinking yields the minimal input.
 3. `static.py`, security lane: Semgrep `p/python` rules plus CodeQL `python-security-extended`, with **IRIS-style LLM-mined source and sink specifications** for the repo's own public entry points. The LLM triages each alarm in context, and survivors become PoC test tasks (write outside the root, marker command, pickle load, monkeypatched SSRF URL), guided by `references/security-sinks.md`.
-4. `llm_lens.py`: the existing bug-hunter lens, kept as one generator among four. It must emit a failing test, not a narrative.
+4. `llm_lens.py`: the existing bug-hunter lens, kept as one generator among four. It must emit a failing test, not a narrative. Each piece of source is read up to three times; a small scope that gave fewer than 6 bugs is read on, to about 12 reads in all.
 
 **`prove/oracle.py`: the mechanical proof.** A candidate becomes `Proven` only when every check passes:
 - On the base commit, the test fails in **3 of 3** runs with identical outcomes.

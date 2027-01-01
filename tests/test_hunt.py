@@ -212,7 +212,7 @@ class Generators(unittest.TestCase):
     def test_lens_reads_on_past_the_bugs_it_found(self):
         reply = "```python\ndef test_empty():\n    assert 0  # {}\n```"
 
-        def lens(replies, files=1, frame=None):
+        def lens(replies, files=1, frame=None, looks=0):
             """The candidates and prompts of a hunt whose model gives `replies` in turn; an exception is raised."""
             root = checkout({f"{n}.py": "#" * 19_900 for n in "abcdefgh"[:files]})
             prompts, replies = [], iter(replies)
@@ -225,7 +225,7 @@ class Generators(unittest.TestCase):
                 return r
             c = ctx(root, llm)
             c.scope = [f"{n}.py" for n in "abcdefgh"[:files]]
-            with mock.patch.object(hunt, "try_once", lambda c, path, src: {
+            with mock.patch.object(llm_lens, "LOOKS", looks), mock.patch.object(hunt, "try_once", lambda c, path, src: {
                     f"{path}::test_empty": {"outcome": "failure", "exc": "AssertionError", "frame": frame or f"{path}:2"}}):
                 return hunt.run(c, [llm_lens]), prompts, c.budget.get("errors", [])
 
@@ -249,6 +249,16 @@ class Generators(unittest.TestCase):
         self.assertEqual(shape(lens([reply, OSError("docker is gone")])), [1, 2, 1])
         # many bugs in one piece don't stop the reads of another
         self.assertEqual(shape(lens([reply] * 24, files=8)), [24, 24, 0])
+        # a small scope with few bugs is read on, the pieces that had stopped too, up to LOOKS reads in all
+        self.assertEqual(shape(lens(["NO_BUG"] * 12, looks=12)), [0, 12, 0])
+        found, prompts, _ = lens(["NO_BUG", reply.format("b1")] + ["NO_BUG"] * 10, files=2, looks=12)
+        self.assertEqual((len(found), len(prompts)), (1, 12))
+        self.assertEqual((prompts[10], "# b1" in prompts[11]), (prompts[0], True))  # still told what its piece gave
+        # ... or until it has ENOUGH; the same bug again doesn't count
+        self.assertEqual(shape(lens([reply] * 6, looks=12)), [6, 6, 0])
+        self.assertEqual(shape(lens([reply] * 12, frame="pkg.py:1", looks=12)), [1, 12, 0])
+        # a scope the normal reads cover LOOKS times gets none
+        self.assertEqual(shape(lens(["NO_BUG"] * 16, files=8, looks=12)), [0, 16, 0])
 
     def test_pbt_shape(self):
         text = "Falsifying example: test_p(\n    xs=[0, ''],\n    n=3,\n)\n"
